@@ -8343,16 +8343,18 @@ async function studioArtFxApply(l,vid){const A=studioArtFx;toast("Рисую «"
   catch(e){toast("Не получилось: "+(e.message||e),{tone:"danger"})}}
 /* «Персонаж ИИ»: генеративная перерисовка человека целиком (локальная SD-очередь через бэкенд), минуты на вариант */
 const STUDIO_CAI_STYLES=[["anime","Аниме"],["pixar","3D-мультфильм"],["comic","Комикс"],["toon","Мультяшный"]];
+const STUDIO_CAI_ART=[["oil","Масло"],["watercolor","Акварель"],["pastel","Пастель"],["pencil","Карандаш"],["sketch","Эскиз"],["ink","Тушь"]];
 const studioCAI={lid:null,style:"anime",job:null,st:null,imgs:[],err:"",timer:0,t0:0};
-function studioCAIInfo(){const C=studioCAI,s=C.st;if(C.err)return"Не получилось: "+esc(C.err);if(!C.job)return"ИИ перерисует человека целиком — лицо, причёску, одежду и фон — с сохранением позы и сходства. Около 4 минут на вариант.";
+function studioCAIInfo(){const C=studioCAI,s=C.st;if(C.err)return"Не получилось: "+esc(C.err);if(!C.job)return"ИИ перерисует человека целиком — лицо, причёску, одежду и фон — с сохранением позы и сходства. Около 5–10 минут на вариант.";
   if(!s||s.status==="queued")return s&&s.position>1?`В очереди: перед вами ${s.position-1}. Можно продолжать работу — варианты появятся здесь.`:"Готовлю генерацию…";
   if(s.status==="running"){const m=Math.max(1,Math.round((Date.now()-C.t0)/60000));return`Рисую: готово ${s.done||0} из ${s.total||2} · идёт ${m} мин. Можно продолжать работу.`}
   if(s.status==="failed")return"Не получилось: "+esc(s.error||"ошибка генерации");return"Готово — нажмите на вариант, чтобы заменить им фото."}
 function studioCAIHtml(l){const C=studioCAI,mine=C.lid===l.id,busy=mine&&(C.pending||!!C.job&&(!C.st||!/done|failed/.test(C.st.status)));
-  return ppSec("photocai","Персонаж ИИ",`<div class="pp-chips">${STUDIO_CAI_STYLES.map(([k,lb])=>`<button type="button" data-act-caistyle="${k}" class="${C.style===k?"on":""}"${busy?" disabled":""}>${lb}</button>`).join("")}</div>
+  const chips=L=>`<div class="pp-chips">${L.map(([k,lb])=>`<button type="button" data-act-caistyle="${k}" class="${C.style===k?"on":""}"${busy?" disabled":""}>${lb}</button>`).join("")}</div>`;
+  return ppSec("photocai","Персонаж ИИ",`<p class="pp-hint" style="margin:0 0 4px">Мультфильм</p>${chips(STUDIO_CAI_STYLES)}<p class="pp-hint" style="margin:8px 0 4px">Живопись и графика</p>${chips(STUDIO_CAI_ART)}
     <button type="button" class="pp-btn pri" data-act-caigo style="margin-top:8px;width:100%"${busy?" disabled":""}>${ic("sparkles",14)}${busy?"Генерация идёт…":"Создать 2 варианта"}</button>
     ${mine&&C.imgs.length?`<div class="art-grid">${C.imgs.map((s,i)=>`<button type="button" data-act-caiuse="${i}" data-tip="Заменить фото этим персонажем"><span class="art-th"><img src="${s}" alt=""></span><span>Вариант ${i+1}</span></button>`).join("")}</div>`:""}
-    <p class="pp-hint" data-cai-info style="margin-top:6px">${mine?studioCAIInfo():"ИИ перерисует человека целиком — лицо, причёску, одежду и фон — с сохранением позы и сходства. Около 4 минут на вариант."}</p>`,busy?"идёт":"")}
+    <p class="pp-hint" data-cai-info style="margin-top:6px">${mine?studioCAIInfo():"ИИ перерисует человека целиком — лицо, причёску, одежду и фон — с сохранением позы и сходства. Около 5–10 минут на вариант."}</p>`,busy?"идёт":"")}
 async function studioCAIStart(l){const C=studioCAI;clearTimeout(C.timer);Object.assign(C,{lid:l.id,job:null,st:null,imgs:[],err:"",t0:Date.now(),pending:true});studioRenderSidebar(document);
   try{const cv=await studioLayerCanvas(l,1024),r=await apiPost("/api/v1/studio/ai/character",{image:cv.toDataURL("image/jpeg",0.9),style:C.style,variants:2});
     C.pending=false;if(C.lid!==l.id)return;C.job=r.id;C.st={status:"queued",position:r.position||0};studioRenderSidebar(document);studioCAIPoll()}
