@@ -7151,6 +7151,8 @@ async function loadIntegs(){
   st.loaded=true;st.loading=false;N.refreshIf("ads-integrations");
 }
 const optSafe=s=>String(s).replace(/[|:]/g," ");
+const kvText=o=>Object.entries(o||{}).map(([k,v])=>k+" = "+v).join("\n");
+const kvParse=t=>Object.fromEntries(String(t||"").split("\n").map(l=>{const i=l.indexOf("=");return i>0?[l.slice(0,i).trim(),l.slice(i+1).trim()]:null}).filter(p=>p&&p[0]&&p[1]));
 function integEditor(it){
   const st=S.ads.integ||{},kinds=st.kinds||{mu:"МЮ",ydl:"ЮДЛ",b24:"Б24"},portals=st.portals||[],D=st.defaults||{};
   let kind=it?it.kind:"mu",meta=null,s={...(D[kind]||{}),...(it?it.settings:{})};
@@ -7172,6 +7174,15 @@ function integEditor(it){
       ${chk("hot","«Горячий лид»",s.hot)}${chk("work","«Рабочий лид»",s.work)}
       <div class="row" style="gap:10px;flex-wrap:wrap;margin-top:6px">${["utm_product","utm_manager","utm_account","utm_campaign_type"].map(k=>`<nv-input name="${k}" label="${k} (если нет в ссылке)" value="${esc(s[k]||"")}" style="flex:1 1 160px"></nv-input>`).join("")}</div>
       <div class="muted" style="font-size:12.5px">Как у сайтов ЮДЛ: SOURCE_DESCRIPTION — полный адрес с UTM, ответы в поле «Комментарий» («Вопрос: — ответ»), ClientID Метрики, UF_UTM_*.</div>`;
+    if(kind==="injector")return `<div class="row" style="gap:10px;flex-wrap:wrap"><nv-input name="injector_url" label="Адрес lead-injector" value="${esc(s.injector_url||"")}" style="flex:1 1 300px"></nv-input>
+      <nv-input name="token" type="password" label="Токен" value="" placeholder="${s.has_token?"сохранён — пусто, чтобы не менять":"вставьте токен"}" autocomplete="off" style="flex:1 1 220px"></nv-input></div>
+      <div class="row" style="gap:10px;flex-wrap:wrap"><nv-input name="source_host" label="Поле source (пусто — домен сайта)" value="${esc(s.source_host||"")}" style="flex:1 1 260px"></nv-input>
+      <nv-input name="quiz_title" label="Название квиза в комментарии" value="${esc(s.quiz_title||"")}" style="flex:1 1 220px"></nv-input></div>
+      <div class="row" style="gap:10px;flex-wrap:wrap"><nv-textarea name="inj_extra" label="Поля в теле заявки: «параметр = значение», по строке" rows="4" value="${esc(kvText(s.extra))}" style="flex:1 1 280px"></nv-textarea>
+      <nv-textarea name="inj_query" label="Параметры в адресе: «параметр = значение», по строке" rows="4" value="${esc(kvText(s.query))}" style="flex:1 1 280px"></nv-textarea></div>
+      <div class="row" style="gap:10px;flex-wrap:wrap"><nv-select name="forward_integration_id" label="Часть регионов — в другую интеграцию" value="${esc(String(s.forward_integration_id||"_"))}" options="${esc("_:— не пересылать —|"+(st.items||[]).filter(x=>x.kind!=="injector").map(x=>x.id+":"+optSafe(x.name)).join("|"))}" style="flex:1 1 240px"></nv-select>
+      <nv-textarea name="forward_match" label="Какие: часть названия региона или города, по строке" rows="4" value="${esc((s.forward_match||[]).join("\n"))}" style="flex:1 1 300px"></nv-textarea></div>
+      <div class="muted" style="font-size:12.5px">Как у сайта кредитная-амнистия-2026.рф: заявка уходит в lead-injector, лид в Б24 заводит он. Портал Б24 здесь не нужен.</div>`;
     return `${chk("title_service","В заголовок лида — «Направление → услуга» (юр. квизы с подуслугами: «Семейные споры → Развод»). Блок «ОБРАЩЕНИЕ» в комментарии пишется всегда.",s.title_service!==false)}<div class="row" style="gap:10px;flex-wrap:wrap"><nv-input name="title_prefix" label="Заголовок лида" value="${esc(s.title_prefix||"")}" style="flex:1 1 220px"></nv-input>${sel("b24_source","Источник (SOURCE_ID)",s.b24_source,m.sources,"— не задавать —")}</div>`};
   const portalOpts="_:— выберите —|"+[...portals,...(it&&it.source_id&&!portals.some(p=>p.id===it.source_id)?[{id:it.source_id,name:"Источник #"+it.source_id}]:[])].map(p=>p.id+":"+optSafe(p.name)).join("|");
   const body=`<div class="row" style="gap:10px;flex-wrap:wrap"><nv-input name="name" label="Название" value="${esc(it?it.name:"")}" placeholder="Например: МЮ — Пенсия" style="flex:1 1 240px" required></nv-input>
@@ -7186,6 +7197,10 @@ function integEditor(it){
     ["title_prefix","lead_type_id","b24_source","dept_default","quiz_title","origin_id","utm_product","utm_manager","utm_account","utm_campaign_type"].forEach(k=>{if(v[k]!==undefined)o[k]=val(v[k])});
     if(v.dept_rules!==undefined)o.dept_rules=(v.dept_rules||"").split("\n").map(l=>l.split("=")).filter(p=>p.length===2&&p[0].trim()&&p[1].trim()).map(p=>({match:p[0].trim(),value:p[1].trim()}));
     if(kind==="ydl"){o.source_by_city=cb("source_by_city");o.hot=cb("hot");o.work=cb("work")}
+    if(kind==="injector"){["injector_url","token","source_host"].forEach(k=>{if(v[k]!==undefined)o[k]=(v[k]||"").trim()});if(!o.token)delete o.token;
+      o.extra=kvParse(v.inj_extra);o.query=kvParse(v.inj_query);o.forward_integration_id=+v.forward_integration_id||null;
+      o.forward_match=String(v.forward_match||"").split("\n").map(x=>x.trim()).filter(Boolean);
+      return{name:(v.name||"").trim(),kind,source_id:+(v.source_id)||null,settings:o}}
     o.title_service=cb("title_service");
     try{o.fields=JSON.parse(v.fields_json||"{}")}catch(e){o.fields=s.fields||{}}
     return{name:(v.name||"").trim(),kind,source_id:+(v.source_id)||null,settings:o}};
@@ -7207,10 +7222,10 @@ function integEditor(it){
         {label:"Тестовый лид в Б24",variant:"secondary",fn(r){const m=r.querySelector("[data-msg]");
           if(!r._armed){r._armed=true;m.style.color="var(--warn)";m.textContent="Создаст настоящий лид «ТЕСТ ParsYa — удалить» (тел. 70000000000) в портале. Нажмите ещё раз, чтобы отправить.";return false}
           r._armed=false;m.style.color="";m.textContent="Отправляю…";
-          (async()=>{try{const res=await apiPost("/api/v1/ads/lead-integrations/"+it.id+"/test",{});m.style.color="var(--good)";m.textContent="Создан лид #"+res.b24_lead_id+" — удалите его в Б24 после проверки"}catch(err){m.style.color="var(--bad)";m.textContent=err.message||"Не удалось"}})();return false}}]:[]),
+          (async()=>{try{const res=await apiPost("/api/v1/ads/lead-integrations/"+it.id+"/test",{});m.style.color="var(--good)";m.textContent=res.b24_lead_id?"Создан лид #"+res.b24_lead_id+" — удалите его в Б24 после проверки":"Приёмник принял тестовую заявку (номер лида он не возвращает) — найдите «ТЕСТ ParsYa» в Б24 и удалите"}catch(err){m.style.color="var(--bad)";m.textContent=err.message||"Не удалось"}})();return false}}]:[]),
       {label:"Отмена"},{label:"Сохранить",variant:"primary",fn(r,close){const c=read(r),m=r.querySelector("[data-msg]");
         if(!c.name){m.textContent="Введите название";m.style.color="var(--bad)";return false}
-        if(!c.source_id){m.textContent="Выберите портал Б24";m.style.color="var(--bad)";return false}
+        if(!c.source_id&&c.kind!=="injector"){m.textContent="Выберите портал Б24";m.style.color="var(--bad)";return false}
         (async()=>{try{it?await apiPut("/api/v1/ads/lead-integrations/"+it.id,c):await apiPost("/api/v1/ads/lead-integrations",c);close();toast("Интеграция сохранена",{tone:"success"});loadIntegs()}
           catch(err){m.textContent=err.message||"Не удалось";m.style.color="var(--bad)"}})();return false}}]});
 }
@@ -7242,12 +7257,13 @@ integrations(){
       <nv-card heading="Чем отличаются" style="margin-top:12px"><div style="font-size:13.5px;line-height:1.55">
         <b>МЮ</b> — «Тип | Имя», источник LeadGen, «По региону из формы», отдел продаж по региону (Челябинск / Екатеринбург), «Город», комментарий с ответами квиза.<br>
         <b>ЮДЛ</b> — «Тип | Город | Имя 7XXX***XXXX», источник = офис по городу, «Источник лида: Сайт», «Горячий» и «Рабочий» лид, ответы в поле «Комментарий», ClientID Метрики, UTM-поля (product, manager, account).<br>
+        <b>Lead-injector</b> — заявка уходит в lead-injector с токеном и своими параметрами (DepId и др.), лид заводит он.<br>
         <b>Б24 — простой лид</b> — заголовок, имя, телефон, ответы, UTM.</div></nv-card>`;
     if(items.length)wireTable(root,"ads-integ-t",items,[
       {key:"name",label:"Интеграция",sort:true,render:i=>`<b>${esc(i.name)}</b><br><span class="muted" style="font-size:12px">${esc(i.kind_label||i.kind)}</span>`},
-      {key:"source_id",label:"Портал Б24",render:i=>esc(portals[i.source_id]||("#"+(i.source_id||"—")))},
-      {key:"type",label:"Тип лида / источник",render:i=>esc([i.settings.title_prefix,i.settings.kind==="ydl"&&i.settings.source_by_city?"офис по городу":i.settings.b24_source].filter(Boolean).join(" · ")||"—")},
-      {key:"templates",label:"Шаблоны",render:i=>(i.templates||[]).length?esc(i.templates.join(", ")):'<span class="muted">не выбрана</span>'},
+      {key:"source_id",label:"Портал Б24",render:i=>esc(i.kind==="injector"?"lead-injector":portals[i.source_id]||("#"+(i.source_id||"—")))},
+      {key:"type",label:"Тип лида / источник",render:i=>esc(i.kind==="injector"?Object.entries(i.settings.extra||{}).map(([k,v])=>k+"="+v).join(" · "):[i.settings.title_prefix,i.settings.kind==="ydl"&&i.settings.source_by_city?"офис по городу":i.settings.b24_source].filter(Boolean).join(" · ")||"—")},
+      {key:"templates",label:"Где используется",render:i=>(i.templates||[]).length?esc(i.templates.join(", ")):'<span class="muted">не выбрана</span>'},
       {key:"updated_at",label:"Изменена",sort:true,render:i=>fmtDateTime(i.updated_at)}],i=>integEditor(i));
   }}
 },
