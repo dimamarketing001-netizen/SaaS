@@ -5656,39 +5656,65 @@ function manualModeHtml(cur){
     ${o("org","Организация","в этом Яндекс ID создаётся организация, к Click.ru подключается она")}
     ${o("main","Основной аккаунт","к Click.ru подключается сам Яндекс ID, как в общем пуле")}</fieldset>`;
 }
+/* Для организации Яндексу нужен только ИНН: реквизиты он находит сам, телефон
+   и почту подставляет из аккаунта. Последний ИНН помним для каждого Click.ru. */
+const manualInnKey=c=>"parsya_manual_inn_"+c;
+function manualOrgHtml(){
+  return `<nv-select name="man_payer" label="Юрлицо из Click.ru" value="_" options="_:Загружаю…" searchable></nv-select>
+    <nv-input name="man_inn" label="ИНН организации" inputmode="numeric" required></nv-input>
+    <p class="muted" style="font-size:12px;margin:2px 0 0">Организацию скрипт создаст сам: реквизиты Яндекс найдёт по ИНН, телефон и почту возьмёт из аккаунта. При создании принимаются условия Яндекс ID для организаций.</p>`;
+}
+function manualInnOk(r){
+  const f=r.querySelector('[name="man_inn"]'),inn=(f.value||"").replace(/\D/g,"");
+  if(inn.length!==10&&inn.length!==12){f.setAttribute("error","Нужен ИНН: 10 цифр у ООО, 12 — у ИП");return ""}
+  return inn;
+}
+function manualOrgMount(r,conn){
+  const pay=r.querySelector('[name="man_payer"]'),f=r.querySelector('[name="man_inn"]');let cur="";
+  const put=v=>{f.setAttribute("value",v);f.value=v;f.removeAttribute("error")};
+  pay.addEventListener("nv-change",e=>{if(e.detail.value!=="_")put(e.detail.value)});
+  const load=async c=>{if(c===cur)return;cur=c;
+    let last="";try{last=localStorage.getItem(manualInnKey(c))||""}catch(e){}
+    put(last);pay.setAttribute("options","_:Загружаю…");
+    try{const d=await api("/api/v1/ads/payers",{connection_id:c});if(cur!==c||!pay.isConnected)return;
+      const seen=new Set(),list=(d.items||[]).filter(p=>p.type!=="PERSON"&&/^(\d{10}|\d{12})$/.test(String(p.inn||""))&&!seen.has(p.inn)&&seen.add(p.inn));
+      pay.setAttribute("options","_:Ввести ИНН вручную"+list.map(p=>"|"+p.inn+":"+(payerName(p)+", ИНН "+p.inn).replace(/[|:]/g," ")).join(""));
+      if(last&&list.some(p=>String(p.inn)===last))pay.setAttribute("value",last)}
+    catch(e){if(pay.isConnected)pay.setAttribute("options","_:Юрлица не загрузились — введите ИНН вручную")}};
+  load(String(conn));return load;
+}
+function manualRememberInn(c,inn){try{localStorage.setItem(manualInnKey(c),inn)}catch(e){}}
+/* «Продолжить» для аккаунта без организации: ИНН спрашиваем и здесь */
+function manualContinueDlg(x){
+  overlay("modal",{title:"Создать организацию",subtitle:x.login,size:"md",body:manualOrgHtml(),
+    actions:[{label:"Отмена"},{label:"Создать организацию",variant:"primary",icon:"building-2",fn(r,close){
+      const inn=manualInnOk(r);if(!inn)return false;
+      const btn=r.querySelector(".dlg-f nv-button:last-child");btn.setAttribute("loading","");
+      (async()=>{try{await manualAccStart({connection_id:x.clickru_connection_id,mode:"org",login:x.login,org_inn:inn});manualRememberInn(x.clickru_connection_id,inn);close()}
+        catch(err){btn.removeAttribute("loading");toast(err.message||"Не удалось начать",{tone:"danger"})}})();
+      return false}}],
+    mount(r){manualOrgMount(r,x.clickru_connection_id)}});
+}
 async function manualAccDlg(){
   if(!S.ads.clickruLoaded)await loadClickru();
   if(!(S.ads.clickru||[]).length){toast("Сначала добавьте подключение Click.ru",{tone:"warning"});return}
-  let mode="org",conn=String(S.ads.clickru[0].id),loadedFor="";
+  let mode="org",conn=String(S.ads.clickru[0].id);
   overlay("modal",{title:"Добавить аккаунт вручную",subtitle:"Вы сами входите в Яндекс ID, скрипт сохраняет сессию",size:"md",
     body:`<nv-select name="man_conn" label="К какому Click.ru привязать" value="${esc(conn)}" options="${esc(manualConnOptions())}"></nv-select>
       ${manualModeHtml(mode)}
-      <div id="man-org" style="margin-top:8px">
-        <nv-select name="man_payer" label="Взять ИНН из юрлиц Click.ru" value="_" options="_:Загружаю…"></nv-select>
-        <nv-input name="man_inn" label="ИНН организации (ООО, ИП)" inputmode="numeric"></nv-input>
-        <nv-input name="man_phone" label="Телефон организации" type="tel"></nv-input>
-        <nv-input name="man_email" label="Почта организации" type="email"></nv-input>
-        <p class="muted" style="font-size:12px;margin:2px 0 0">По ним скрипт сам заполнит форму Яндекса. Пустые поля и всё, что Яндекс спросит дополнительно, вы допишете на экране. Если организация в аккаунте уже есть, оставьте ИНН пустым и выберите её там же. Создавая организацию, вы принимаете условия Яндекс ID для организаций.</p></div>`,
+      <div id="man-org" style="margin-top:8px">${manualOrgHtml()}</div>`,
     actions:[{label:"Отмена"},{label:"Войти в Яндекс",variant:"primary",icon:"log-in",fn(r,close){
       const v=formVals(r),btn=r.querySelector(".dlg-f nv-button:last-child"),org=mode==="org";
-      const inn=(v.man_inn||"").replace(/\D/g,"");
-      if(org&&inn&&inn.length!==10&&inn.length!==12){r.querySelector('[name="man_inn"]').setAttribute("error","10 цифр у ООО, 12 — у ИП");return false}
+      const inn=org?manualInnOk(r):"";if(org&&!inn)return false;
       btn.setAttribute("loading","");
-      (async()=>{try{await manualAccStart({connection_id:+v.man_conn,mode,org_inn:org?inn:"",org_phone:org?(v.man_phone||"").trim():"",org_email:org?(v.man_email||"").trim():""});close()}
+      (async()=>{try{await manualAccStart({connection_id:+v.man_conn,mode,org_inn:inn});if(org)manualRememberInn(v.man_conn,inn);close()}
         catch(err){btn.removeAttribute("loading");toast(err.message||"Не удалось начать вход",{tone:"danger"})}})();
       return false;
     }}],
     mount(r){
-      const sel=r.querySelector('[name="man_conn"]'),pay=r.querySelector('[name="man_payer"]'),org=r.querySelector("#man-org");
-      const payers=async()=>{const c=String(sel.value);if(c===loadedFor)return;loadedFor=c;
-        try{const d=await api("/api/v1/ads/payers",{connection_id:c});if(loadedFor!==c||!pay.isConnected)return;
-          const list=(d.items||[]).filter(p=>/^(\d{10}|\d{12})$/.test(String(p.inn||"")));
-          pay.setAttribute("options","_:Ввести вручную"+list.map(p=>"|"+p.inn+":"+(payerName(p)+", ИНН "+p.inn).replace(/[|:]/g," ")).join(""))}
-        catch(e){if(pay.isConnected)pay.setAttribute("options","_:Юрлица не загрузились — введите вручную")}};
-      sel.addEventListener("nv-change",payers);
-      pay.addEventListener("nv-change",e=>{if(e.detail.value!=="_"){const i=r.querySelector('[name="man_inn"]');i.setAttribute("value",e.detail.value);i.value=e.detail.value}});
+      const sel=r.querySelector('[name="man_conn"]'),org=r.querySelector("#man-org"),load=manualOrgMount(r,conn);
+      sel.addEventListener("nv-change",()=>load(String(sel.value)));
       r.querySelectorAll('input[name="manMode"]').forEach(x=>x.onchange=()=>{mode=x.value;org.hidden=mode!=="org"});
-      payers();
     }});
 }
 async function manualAccStart(payload){
@@ -5719,6 +5745,9 @@ function manualAccScreen(sid){
   img.addEventListener("pointerup",e=>{if(!from||!interactive)return;flush();const to=ratio(e),b=img.getBoundingClientRect();
     const far=Math.hypot((to[0]-from[0])*b.width,(to[1]-from[1])*b.height)>=6;
     send(far?{action:"drag",x_ratio:from[0],y_ratio:from[1],to_x_ratio:to[0],to_y_ratio:to[1]}:{action:"click",x_ratio:from[0],y_ratio:from[1]});from=null});
+  let wheel=0,wheelT=null,wheelAt=[.5,.5];
+  img.addEventListener("wheel",e=>{if(!interactive)return;e.preventDefault();wheel+=e.deltaY;wheelAt=ratio(e);
+    if(!wheelT)wheelT=setTimeout(()=>{const dy=Math.max(-3000,Math.min(3000,wheel));wheel=0;wheelT=null;if(!stopped&&interactive)send({action:"scroll",x_ratio:wheelAt[0],y_ratio:wheelAt[1],dy})},250)},{passive:false});
   img.addEventListener("keydown",e=>{
     if(!interactive||e.ctrlKey||e.metaKey||e.altKey)return;
     if(e.key.length===1){e.preventDefault();buf+=e.key;clearTimeout(bufT);bufT=setTimeout(flush,250)}
@@ -7579,6 +7608,7 @@ N.acts.adsPoolLoad=()=>loadPool();
 N.acts.adsManualAdd=()=>manualAccDlg();
 N.acts.adsManualBind=(a,d)=>{const x=((S.ads.pool||{}).items||[]).find(i=>i.login===d.id);if(x)manualBindDlg(x)};
 N.acts.adsManualGo=(a,d)=>{const x=((S.ads.pool||{}).items||[]).find(i=>i.login===d.id);if(!x)return;
+  if(x.launch_mode==="org"&&!x.org_name){manualContinueDlg(x);return}
   manualAccStart({connection_id:x.clickru_connection_id,mode:x.launch_mode,login:x.login}).catch(err=>toast(err.message||"Не удалось начать вход",{tone:"danger"}))};
 const POOL_ST={active:"Активен",invalid_cookies:"Протухли cookies",banned:"Забанен",blocked:"Заблокирован",error:"Ошибка"};
 N.chg.adsRepPeriod=v=>{
