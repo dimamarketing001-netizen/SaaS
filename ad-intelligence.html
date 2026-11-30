@@ -5648,52 +5648,13 @@ function clickruToast(c){
    на живом экране Chrome, ParsYa сохраняет cookies. Аккаунт сразу привязан к
    подключению Click.ru и режиму: main — основной, org — организация. */
 const MANUAL_MODE={main:"Основной аккаунт",org:"Организация"};
-const MANUAL_ST={ready:["ready","Готов к запуску"],used:["live","Подключён к Click.ru"],no_token:["review","Нет токена Метрики"],no_org:["review","Нет организации"],problem:["failed","Нужен вход"]};
+const MANUAL_ST={ready:["ready","Готов к запуску"],used:["live","Подключён к Click.ru"],no_token:["review","Нет токена Метрики"],problem:["failed","Нужен вход"]};
 function manualConnOptions(){return (S.ads.clickru||[]).map(c=>c.id+":"+String(c.label||("#"+c.id)).replace(/[|:]/g," ")).join("|")}
 function manualModeHtml(cur){
   const o=(v,t,d)=>`<label class="row" style="gap:8px;align-items:flex-start;flex-wrap:nowrap"><input type="radio" name="manMode" value="${v}" ${cur===v?"checked":""}><span><b>${t}</b> — ${d}</span></label>`;
   return `<fieldset class="field field-wide mode-picker" style="margin-top:10px"><legend>От кого запускать рекламу</legend>
-    ${o("org","Организация","в этом Яндекс ID создаётся организация, к Click.ru подключается она")}
-    ${o("main","Основной аккаунт","к Click.ru подключается сам Яндекс ID, как в общем пуле")}</fieldset>`;
-}
-/* Для организации Яндексу нужен только ИНН: реквизиты он находит сам, телефон
-   и почту подставляет из аккаунта. Последний ИНН помним для каждого Click.ru. */
-const manualInnKey=c=>"parsya_manual_inn_"+c;
-function manualOrgHtml(){
-  return `<nv-select name="man_payer" label="Юрлицо из Click.ru" value="_" options="_:Загружаю…" searchable></nv-select>
-    <nv-input name="man_inn" label="ИНН организации" inputmode="numeric" required></nv-input>
-    <p class="muted" style="font-size:12px;margin:2px 0 0">Организацию скрипт создаст сам: реквизиты Яндекс найдёт по ИНН, телефон и почту возьмёт из аккаунта. При создании принимаются условия Яндекс ID для организаций.</p>`;
-}
-function manualInnOk(r){
-  const f=r.querySelector('[name="man_inn"]'),inn=(f.value||"").replace(/\D/g,"");
-  if(inn.length!==10&&inn.length!==12){f.setAttribute("error","Нужен ИНН: 10 цифр у ООО, 12 — у ИП");return ""}
-  return inn;
-}
-function manualOrgMount(r,conn){
-  const pay=r.querySelector('[name="man_payer"]'),f=r.querySelector('[name="man_inn"]');let cur="";
-  const put=v=>{f.setAttribute("value",v);f.value=v;f.removeAttribute("error")};
-  pay.addEventListener("nv-change",e=>{if(e.detail.value!=="_")put(e.detail.value)});
-  const load=async c=>{if(c===cur)return;cur=c;
-    let last="";try{last=localStorage.getItem(manualInnKey(c))||""}catch(e){}
-    put(last);pay.setAttribute("options","_:Загружаю…");
-    try{const d=await api("/api/v1/ads/payers",{connection_id:c});if(cur!==c||!pay.isConnected)return;
-      const seen=new Set(),list=(d.items||[]).filter(p=>p.type!=="PERSON"&&/^(\d{10}|\d{12})$/.test(String(p.inn||""))&&!seen.has(p.inn)&&seen.add(p.inn));
-      pay.setAttribute("options","_:Ввести ИНН вручную"+list.map(p=>"|"+p.inn+":"+(payerName(p)+", ИНН "+p.inn).replace(/[|:]/g," ")).join(""));
-      if(last&&list.some(p=>String(p.inn)===last))pay.setAttribute("value",last)}
-    catch(e){if(pay.isConnected)pay.setAttribute("options","_:Юрлица не загрузились — введите ИНН вручную")}};
-  load(String(conn));return load;
-}
-function manualRememberInn(c,inn){try{localStorage.setItem(manualInnKey(c),inn)}catch(e){}}
-/* «Продолжить» для аккаунта без организации: ИНН спрашиваем и здесь */
-function manualContinueDlg(x){
-  overlay("modal",{title:"Создать организацию",subtitle:x.login,size:"md",body:manualOrgHtml(),
-    actions:[{label:"Отмена"},{label:"Создать организацию",variant:"primary",icon:"building-2",fn(r,close){
-      const inn=manualInnOk(r);if(!inn)return false;
-      const btn=r.querySelector(".dlg-f nv-button:last-child");btn.setAttribute("loading","");
-      (async()=>{try{await manualAccStart({connection_id:x.clickru_connection_id,mode:"org",login:x.login,org_inn:inn});manualRememberInn(x.clickru_connection_id,inn);close()}
-        catch(err){btn.removeAttribute("loading");toast(err.message||"Не удалось начать",{tone:"danger"})}})();
-      return false}}],
-    mount(r){manualOrgMount(r,x.clickru_connection_id)}});
+    ${o("org","Организация","один аккаунт на много РК: при запуске визард создаёт на нём столько организаций, сколько нужно аккаунтов Директа")}
+    ${o("main","Основной аккаунт","один аккаунт — одна РК, как в общем пуле")}</fieldset>`;
 }
 async function manualAccDlg(){
   if(!S.ads.clickruLoaded)await loadClickru();
@@ -5701,20 +5662,16 @@ async function manualAccDlg(){
   let mode="org",conn=String(S.ads.clickru[0].id);
   overlay("modal",{title:"Добавить аккаунт вручную",subtitle:"Вы сами входите в Яндекс ID, скрипт сохраняет сессию",size:"md",
     body:`<nv-select name="man_conn" label="К какому Click.ru привязать" value="${esc(conn)}" options="${esc(manualConnOptions())}"></nv-select>
-      ${manualModeHtml(mode)}
-      <div id="man-org" style="margin-top:8px">${manualOrgHtml()}</div>`,
+      ${manualModeHtml(mode)}`,
     actions:[{label:"Отмена"},{label:"Войти в Яндекс",variant:"primary",icon:"log-in",fn(r,close){
-      const v=formVals(r),btn=r.querySelector(".dlg-f nv-button:last-child"),org=mode==="org";
-      const inn=org?manualInnOk(r):"";if(org&&!inn)return false;
+      const v=formVals(r),btn=r.querySelector(".dlg-f nv-button:last-child");
       btn.setAttribute("loading","");
-      (async()=>{try{await manualAccStart({connection_id:+v.man_conn,mode,org_inn:inn});if(org)manualRememberInn(v.man_conn,inn);close()}
+      (async()=>{try{await manualAccStart({connection_id:+v.man_conn,mode});close()}
         catch(err){btn.removeAttribute("loading");toast(err.message||"Не удалось начать вход",{tone:"danger"})}})();
       return false;
     }}],
     mount(r){
-      const sel=r.querySelector('[name="man_conn"]'),org=r.querySelector("#man-org"),load=manualOrgMount(r,conn);
-      sel.addEventListener("nv-change",()=>load(String(sel.value)));
-      r.querySelectorAll('input[name="manMode"]').forEach(x=>x.onchange=()=>{mode=x.value;org.hidden=mode!=="org"});
+      r.querySelectorAll('input[name="manMode"]').forEach(x=>x.onchange=()=>{mode=x.value});
     }});
 }
 async function manualAccStart(payload){
@@ -5762,8 +5719,8 @@ function manualAccScreen(sid){
     over=true;interactive=false;img.hidden=true;tools.hidden=true;
     const x=s.result;
     if(!x){msg.innerHTML=`<nv-callout tone="danger" heading="Вход не завершён">${esc(s.error||"Неизвестная ошибка")}</nv-callout>`;loadPool();return}
-    const bad=(x.notes||[]).length||!x.metrika||(x.mode==="org"&&!x.org_name);
-    msg.innerHTML=`<nv-callout tone="${bad?"warning":"success"}" heading="${bad?"Аккаунт сохранён, но ещё не готов":"Аккаунт добавлен"}"><b>${esc(x.login)}</b> · ${esc(MANUAL_MODE[x.mode]||x.mode)}${x.org_name?" «"+esc(x.org_name)+"»":""}${(x.notes||[]).map(n=>"<br>"+esc(n)).join("")}${bad?"<br>Нажмите «Продолжить» у аккаунта в таблице — скрипт доделает недостающее.":""}</nv-callout>`;
+    const bad=(x.notes||[]).length||!x.metrika;
+    msg.innerHTML=`<nv-callout tone="${bad?"warning":"success"}" heading="${bad?"Аккаунт сохранён, но ещё не готов":"Аккаунт добавлен"}"><b>${esc(x.login)}</b> · ${esc(MANUAL_MODE[x.mode]||x.mode)}${(x.notes||[]).map(n=>"<br>"+esc(n)).join("")}${bad?"<br>Нажмите «Продолжить» у аккаунта в таблице — скрипт доделает недостающее.":""}</nv-callout>`;
     loadPool();
   };
   const tick=async()=>{
@@ -5789,8 +5746,8 @@ function manualBindDlg(a){
 }
 function manualCell(a){
   if(!a.manual)return '<span class="muted">Общий пул</span>';
-  const c=(S.ads.clickru||[]).find(x=>x.id===a.clickru_connection_id),free=a.direct_account_id==null,need=["no_token","no_org","problem"].includes(a.bound_state);
-  return `<b>${esc(c?c.label:"Click.ru #"+a.clickru_connection_id)}</b><div class="muted" style="font-size:12px">${esc(MANUAL_MODE[a.launch_mode]||"")}${a.org_name?" «"+esc(a.org_name)+"»":""}</div>
+  const c=(S.ads.clickru||[]).find(x=>x.id===a.clickru_connection_id),free=a.direct_account_id==null&&!(a.uses||[]).length,need=["no_token","problem"].includes(a.bound_state);
+  return `<b>${esc(c?c.label:"Click.ru #"+a.clickru_connection_id)}</b><div class="muted" style="font-size:12px">${esc(MANUAL_MODE[a.launch_mode]||"")}${a.launch_mode==="org"?" · создано организаций: "+(a.uses||[]).length:""}</div>
     <div class="row" style="gap:4px;margin-top:3px">${need?`<nv-button size="sm" variant="secondary" data-act="adsManualGo" data-id="${esc(a.login)}">${a.bound_state==="problem"?"Войти заново":"Продолжить"}</nv-button>`:""}${free?`<nv-button size="sm" variant="ghost" data-act="adsManualBind" data-id="${esc(a.login)}">Изменить</nv-button>`:""}</div>`;
 }
 /* existing — сменить логин/пароль кабинета у уже созданного подключения. */
@@ -5856,7 +5813,8 @@ function projectWizard(existingProject){
     geoRegions:null,geoTree:null,
     connectionId:null,payers:null,payerId:null,payerType:"BUSINESS",
     // откуда брать аккаунты (2026-11-30): "" — ещё не спросили, pool | bound (привязанные к этому Click.ru)
-    accountSource:"",bound:null,
+    // org — организации на одном основном аккаунте (mainLogin)
+    accountSource:"",bound:null,mainLogin:"",
     count:1,creativeMode:"shuffle",adsPerGroup:1,
     // после создания: пополнение с Click.ru (₽ с НДС) и автозапуск (2026-11-12)
     topupRub:1220,autoStart:true,
@@ -6072,17 +6030,23 @@ function projectWizard(existingProject){
         let b;try{b=await api("/api/v1/ads/clickru-connections/"+cid+"/bound-accounts",{})}catch(err){b={error:err.message||"нет ответа"}}
         if(wiz.connectionId!==cid||!host.isConnected)return;
         wiz.bound={...b,cid};
-        if(b.error||!b.ready){
+        const orgs=(b.items||[]).filter(x=>x.launch_mode==="org"&&x.state==="ready");
+        if(b.error||(!b.ready&&!orgs.length)){
           wiz.accountSource="pool";
           host.innerHTML=b.error?`<nv-callout tone="warning" heading="Привязанные аккаунты не проверены" style="margin-top:10px">${esc(b.error)}. Запуск возьмёт аккаунты из общего пула.</nv-callout>`
             :b.total?`<p class="muted" style="font-size:12.5px">Привязано аккаунтов: ${b.total}, свободных и готовых нет — запуск из общего пула.</p>`:"";
           return}
         host.innerHTML=`<fieldset class="field field-wide mode-picker" style="margin-top:12px"><legend>Откуда брать аккаунты</legend>
-          <label class="row" style="gap:8px"><input type="radio" name="wizSrc" value="bound" ${wiz.accountSource==="bound"?"checked":""}><span><b>Привязанные к этому Click.ru</b> — готовы: ${b.ready} (организаций ${b.ready_org}, основных ${b.ready_main})</span></label>
+          ${orgs.length?`<label class="row" style="gap:8px"><input type="radio" name="wizSrc" value="org" ${wiz.accountSource==="org"?"checked":""}><span><b>Организации на основном аккаунте</b> — под каждую РК создаётся новая организация на одном Яндекс ID</span></label>
+          <div id="wiz-main" style="margin:2px 0 6px 26px;max-width:420px" ${wiz.accountSource==="org"?"":"hidden"}><nv-select name="wiz_main" label="Основной аккаунт" value="${esc(wiz.mainLogin||"_")}" options="${esc("_:Выберите аккаунт|"+orgs.map(x=>x.login+":"+x.login).join("|"))}"></nv-select></div>`:""}
+          ${b.ready?`<label class="row" style="gap:8px"><input type="radio" name="wizSrc" value="bound" ${wiz.accountSource==="bound"?"checked":""}><span><b>Привязанные основные аккаунты</b> — готовы: ${b.ready}, на каждом одна РК</span></label>`:""}
           <label class="row" style="gap:8px"><input type="radio" name="wizSrc" value="pool" ${wiz.accountSource==="pool"?"checked":""}><span><b>Из общего пула</b> — как обычно, сначала резерв</span></label></fieldset>`;
-        host.querySelectorAll('input[name="wizSrc"]').forEach(x=>x.onchange=()=>{wiz.accountSource=x.value});
+        host.querySelectorAll('input[name="wizSrc"]').forEach(x=>x.onchange=()=>{wiz.accountSource=x.value;const m=host.querySelector("#wiz-main");if(m)m.hidden=x.value!=="org"});
+        const ms=host.querySelector('[name="wiz_main"]');
+        if(ms){if(orgs.length===1&&!wiz.mainLogin){wiz.mainLogin=orgs[0].login;ms.setAttribute("value",wiz.mainLogin)}
+          ms.addEventListener("nv-change",e=>{wiz.mainLogin=e.detail.value==="_"?"":e.detail.value})}
       };
-      body.querySelectorAll('input[name="wizConn"]').forEach(inp=>inp.onchange=()=>{wiz.connectionId=+inp.value;wiz.accountSource="";wiz.bound=null;loadBound()});
+      body.querySelectorAll('input[name="wizConn"]').forEach(inp=>inp.onchange=()=>{wiz.connectionId=+inp.value;wiz.accountSource="";wiz.mainLogin="";wiz.bound=null;loadBound()});
       loadBound();
       body.querySelector("[data-wiz-addconn]").onclick=()=>{body.querySelector("#wiz-conn-form").hidden=false};
       body.querySelector("[data-wiz-addconn-save]").onclick=()=>{
@@ -6097,6 +6061,7 @@ function projectWizard(existingProject){
         if(!wiz.connectionId){body.querySelector("#wiz-msg").textContent="Выберите аккаунт Click.ru";body.querySelector("#wiz-msg").style.color="var(--bad)";return}
         if(!wiz.bound||wiz.bound.cid!==wiz.connectionId){body.querySelector("#wiz-msg").textContent="Подождите: проверяю привязанные аккаунты";return}
         if(!wiz.accountSource){body.querySelector("#wiz-msg").textContent="Выберите, откуда брать аккаунты";body.querySelector("#wiz-msg").style.color="var(--bad)";return}
+        if(wiz.accountSource==="org"&&!wiz.mainLogin){body.querySelector("#wiz-msg").textContent="Выберите основной аккаунт";body.querySelector("#wiz-msg").style.color="var(--bad)";return}
         const sel=list.find(c=>c.id===wiz.connectionId);
         if(sel&&sel.web_status!=="ok")toast("У «"+sel.label+"» нет рабочего входа в кабинет Click.ru — запуск может не пройти. Проверьте вход в разделе «Клик.ру».",{tone:"warning"});
         setStep(3);
@@ -6174,10 +6139,10 @@ function projectWizard(existingProject){
     (async()=>{
       if(!S.ads.poolLoaded)await loadPool();
       const pool=S.ads.pool,free=pool.configured?pool.items.filter(a=>a.state?a.state==="free":a.is_free).length:null;
-      const boundSrc=wiz.accountSource==="bound";
-      const hint=boundSrc?`Привязанных к этому Click.ru готово: ${wiz.bound.ready}.`:free==null?"Не удалось получить статус пула ParsYa.":`Свободно в пуле: ${free} из ${pool.items.length}.`;
+      const boundSrc=wiz.accountSource==="bound",orgSrc=wiz.accountSource==="org";
+      const hint=orgSrc?`На аккаунте ${wiz.mainLogin} создастся столько организаций, сколько укажете аккаунтов Директа.`:boundSrc?`Привязанных к этому Click.ru готово: ${wiz.bound.ready}.`:free==null?"Не удалось получить статус пула ParsYa.":`Свободно в пуле: ${free} из ${pool.items.length}.`;
       const multi=wiz.launchType==="multi",subMode=wiz.launchType==="sub";
-      body.innerHTML=`<nv-callout tone="info" heading="Сколько аккаунтов">${esc(hint)} Каждый — новый аккаунт Директа ${boundSrc?"на привязанном Яндекс ID":"из пула"}, со своей кампанией.</nv-callout>
+      body.innerHTML=`<nv-callout tone="info" heading="Сколько аккаунтов">${esc(hint)} Каждый — новый аккаунт Директа ${orgSrc?"в своей организации":boundSrc?"на привязанном Яндекс ID":"из пула"}, со своей кампанией.</nv-callout>
       <fieldset class="field field-wide mode-picker" style="margin-top:10px"><legend>Тип запуска</legend>
         <label class="row" style="gap:8px"><input type="radio" name="wizLaunchType" value="single" ${multi||subMode?"":"checked"}><span><b>Один домен → несколько аккаунтов</b> — все аккаунты ведут на сайт проекта</span></label>
         <label class="row" style="gap:8px"><input type="radio" name="wizLaunchType" value="multi" ${multi?"checked":""}><span><b>Несколько доменов → несколько аккаунтов</b> — домены из reg.ru, 1 домен = 1 аккаунт, на каждом сайт или квиз по шаблону</span></label>
@@ -6489,7 +6454,7 @@ function projectWizard(existingProject){
       const payload={count:wiz.count,connection_id:wiz.connectionId,creative_mode:wiz.creativeMode,ads_per_group:wiz.adsPerGroup,creative_sets:[]};
       if(wiz.payerId)payload.payer_id=wiz.payerId;
       if(!wiz.accountSource){msg.textContent="На шаге 2 выберите, откуда брать аккаунты";msg.style.color="var(--bad)";return}
-      payload.account_source=wiz.accountSource==="bound"?"bound":"pool";
+      payload.account_source=wiz.accountSource;if(wiz.accountSource==="org")payload.main_login=wiz.mainLogin;
       if(payload.account_source==="bound"&&wiz.count>wiz.bound.ready){msg.textContent=`Привязанных аккаунтов готово ${wiz.bound.ready}, а выбрано ${wiz.count}`;msg.style.color="var(--bad)";return}
       const topup=Math.max(0,+wiz.topupRub||0);
       if(topup>0)payload.topup_amount_rub=topup;
@@ -6544,7 +6509,7 @@ function projectWizard(existingProject){
       // лимит Click.ru: 20 новых аккаунтов в сутки; резерв — сверх него
       let plan="";
       try{const r=await api("/api/v1/ads/clickru-connections/"+wiz.connectionId+"/reserve",{});
-        if(payload.account_source==="bound")r.ready=0; // резерв — аккаунты общего пула
+        if(payload.account_source!=="pool")r.ready=0; // резерв — аккаунты общего пула
         const today=Math.min(wiz.count,(r.ready||0)+(r.budget_today||0)),rest=wiz.count-today;
         if(rest>0){const days=[];let left=rest;while(left>0){days.push(Math.min(20,left));left-=20}
           plan=` Сегодня — ${today} (резерв ${r.ready||0} + лимит Click.ru ${r.budget_today||0}), остальные ${rest} — автоматически в следующие дни в ${String(r.hour_msk).padStart(2,"0")}:${String(r.minute_msk).padStart(2,"0")} МСК: ${days.join(" + ")}.`}}catch(e){}
@@ -7608,7 +7573,6 @@ N.acts.adsPoolLoad=()=>loadPool();
 N.acts.adsManualAdd=()=>manualAccDlg();
 N.acts.adsManualBind=(a,d)=>{const x=((S.ads.pool||{}).items||[]).find(i=>i.login===d.id);if(x)manualBindDlg(x)};
 N.acts.adsManualGo=(a,d)=>{const x=((S.ads.pool||{}).items||[]).find(i=>i.login===d.id);if(!x)return;
-  if(x.launch_mode==="org"&&!x.org_name){manualContinueDlg(x);return}
   manualAccStart({connection_id:x.clickru_connection_id,mode:x.launch_mode,login:x.login}).catch(err=>toast(err.message||"Не удалось начать вход",{tone:"danger"}))};
 const POOL_ST={active:"Активен",invalid_cookies:"Протухли cookies",banned:"Забанен",blocked:"Заблокирован",error:"Ошибка"};
 N.chg.adsRepPeriod=v=>{
