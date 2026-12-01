@@ -16271,6 +16271,11 @@ settings(){
     <nv-card heading="Telegram-алерты" subtitle="Падение P1, выход из ТОП-10, смена релевантной страницы"><div class="grid g2" id="seo-f-tg">
       <nv-input name="tg_bot_token" label="Токен бота (@BotFather)" value="${esc(s.tg_bot_token)}"${ro}></nv-input>
       <nv-input name="tg_chat" label="Чат или канал (@username или -100…)" value="${esc(s.tg_chat)}"${ro}></nv-input></div></nv-card>
+    <nv-card heading="Ссылки" subtitle="Яндекс Вебмастер: приложение на oauth.yandex.ru (веб-сервисы, Redirect URI https://oauth.yandex.ru/verification_code, доступ webmaster:hostinfo) → https://oauth.yandex.ru/authorize?response_type=token&amp;client_id=&lt;ClientID&gt;; токен живёт 6 месяцев"><div class="grid g2" id="seo-f-links">
+      <nv-input name="wm_token" label="OAuth-токен Вебмастера" value="${esc(s.wm_token)}" hint="Хранится зашифрованным"${ro}></nv-input>
+      <nv-input name="brand_terms" label="Бренд для анкоров (через запятую)" value="${esc(s.brand_terms)}" placeholder="лассо, lasso" hint="Домен и название проекта учитываются сами"${ro}></nv-input>
+      <nv-select name="links_daily" label="Ежедневно: Вебмастер и проверка размещений" value="${s.links_daily?"1":"0"}" options="1:Включено|0:Выключено"${ro}></nv-select>
+      <nv-select name="links_idx_check" label="Проверять индексацию доноров (Search API url:)" value="${s.links_idx_check?"1":"0"}" options="0:Нет|1:Да — 0,48 ₽ за проверку (синхронный запрос)"${ro}></nv-select></div></nv-card>
     ${SEO.canEdit?'<div><nv-button icon="save" data-act="seoSaveSettings">Сохранить настройки</nv-button></div>':""}</div>`;
   }}
 }
@@ -16330,8 +16335,8 @@ N.acts.seoDelProject=()=>{const p=seoP();confirmDlg({title:"Удалить пр�
 N.acts.seoSaveProject=async b=>{const p=seoP(),v=formVals(document.getElementById("seo-f-proj"));
   try{b.setAttribute("loading","");await apiPut("/api/v1/seo/projects/"+p.id,{name:v.name,domain:v.domain,regions:v.regions,engines:v.engines,depth:+v.depth});await seoLoad(true);seoReset();N.refresh();toast("Проект сохранён",{tone:"success"})}
   catch(e){toast("Не сохранено: "+(e.message||""),{tone:"danger"})}finally{b.removeAttribute("loading")}};
-N.acts.seoSaveSettings=async b=>{const p=seoP(),v={...formVals(document.getElementById("seo-f-api")),...formVals(document.getElementById("seo-f-run")),...formVals(document.getElementById("seo-f-tg"))};
-  v.schedule=v.schedule==="1";["run_hour","budget_rub","alert_drop","price_xmlriver"].forEach(k=>{if(v[k]!==undefined&&v[k]!=="")v[k]=+v[k];else delete v[k]});
+N.acts.seoSaveSettings=async b=>{const p=seoP(),v={...formVals(document.getElementById("seo-f-api")),...formVals(document.getElementById("seo-f-run")),...formVals(document.getElementById("seo-f-tg")),...formVals(document.getElementById("seo-f-links"))};
+  v.schedule=v.schedule==="1";v.links_daily=v.links_daily==="1";v.links_idx_check=v.links_idx_check==="1";["run_hour","budget_rub","alert_drop","price_xmlriver"].forEach(k=>{if(v[k]!==undefined&&v[k]!=="")v[k]=+v[k];else delete v[k]});
   try{b.setAttribute("loading","");await apiPut("/api/v1/seo/projects/"+p.id+"/settings",v);SEO.settings=null;N.refresh();toast("Настройки сохранены",{tone:"success"})}
   catch(e){toast("Не сохранено: "+(e.message||""),{tone:"danger"})}finally{b.removeAttribute("loading")}};
 N.acts.seoRun=()=>{const p=seoP();overlay("modal",{title:"Снять позиции сейчас",size:"md",service:"seo",
@@ -16524,12 +16529,134 @@ N.acts.seoTopStart=(b,ds)=>{const p=seoP();if(ds&&ds.kid){seoBg("/top-analysis",
     actions:[{label:"Отмена"},{label:"Запустить",variant:"primary",icon:"file-search",fn(r){const v=formVals(r);if(!v.cluster||v.cluster==="_")return false;
       seoBg("/top-analysis",{cluster:v.cluster,target_words:v.target_words?+v.target_words:null},"Анализ ТОП запущен — около минуты").then(()=>{SEO.tops=null;N.refresh()})}}]})};
 
+/* SEO, этап 3 (2026-12-01): ссылки — Вебмастер, битые, доноры конкурентов, размещения, анкоры */
+Object.assign(SEO,{lov:null,llist:null,lbroken:null,lopp:null,lpl:null,lanch:null});
+const seoReset2=seoReset;seoReset=function(){seoReset2();SEO.lov=SEO.llist=SEO.lbroken=SEO.lopp=SEO.lpl=SEO.lanch=null};
+const SEO_LST={live:["success","живая"],lost:["danger","потеряна"],redirect:["warning","редирект"],unknown:["neutral","не проверена"],new:["info","новая"]};
+const seoLst=s=>{const x=SEO_LST[s]||SEO_LST.unknown;return `<nv-badge tone="${x[0]}">${x[1]}</nv-badge>`};
+const seoShort=u=>esc(String(u||"").replace(/^https?:\/\/(www\.)?/,"").slice(0,60));
+Object.assign(views_seo,{
+links(){
+  const p=seoP();
+  if(!SEO.loaded)return{title:"Ссылки на нас",body:'<nv-skeleton count="4"></nv-skeleton>',after(){seoLoad().then(()=>N.refresh())}};
+  if(!p)return{title:"Ссылки на нас",body:seoEmpty()};
+  const O=SEO.lov,L=SEO.llist,B=SEO.lbroken;
+  return{title:"Ссылки на нас",sub:"Входящие ссылки из Яндекс Вебмастера: анкоры, rel и статус проверяет наш краулер; битые входящие и внутренние",
+  actions:SEO.canEdit?'<nv-button icon="refresh-cw" data-act="seoLinksSync">Обновить из Вебмастера</nv-button><nv-button variant="secondary" icon="scan-search" data-act="seoLinksCheck" data-target="ours">Проверить ссылки</nv-button>':"",
+  body:seoBar()+`<div id="seo-lk">${!O?'<nv-skeleton count="5"></nv-skeleton>':""}</div>`,
+  after(root){
+    if(!O){seoFetch("lov","/links/overview");return}
+    if(!L){seoFetch("llist","/links/list",{scope:"ours"});return}
+    if(!B){seoFetch("lbroken","/links/broken");return}
+    const el=root.querySelector("#seo-lk");if(O.error){el.innerHTML=`<nv-error-state heading="Не загрузилось" text="${esc(O.error)}"></nv-error-state>`;return}
+    const o=O.ours,last=(O.last||[])[0];
+    el.innerHTML=`${O.has_token?"":`<nv-callout tone="info" heading="Подключите Яндекс Вебмастер">Создайте приложение на oauth.yandex.ru (платформа «веб-сервисы», Redirect URI https://oauth.yandex.ru/verification_code, доступ webmaster:hostinfo), откройте https://oauth.yandex.ru/authorize?response_type=token&amp;client_id=&lt;ClientID&gt; и вставьте токен в Настройки → «Ссылки». Токен живёт 6 месяцев.</nv-callout>`}
+      <div class="grid g4" style="margin:14px 0">${stat("Ссылок на нас",o.total)}${stat("Новых за 30 дней",o.new_30d)}${stat("Живых / потерянных",o.live+" / "+o.lost)}${stat("Битых входящих / внутренних",O.broken.incoming+" / "+O.broken.internal)}</div>
+      ${last?`<p class="cell-s">Последняя задача: ${esc(new Date(last.started_at*1000).toLocaleString("ru"))} — ${esc(last.note)}</p>`:""}
+      ${O.history.length>1?'<nv-card heading="Ссылок по данным Вебмастера"><nv-chart id="seo-lh-ch" label="Ссылок"></nv-chart></nv-card>':""}
+      <nv-card heading="Входящие ссылки" flush style="margin-top:14px"><nv-table id="seo-lk-t" density="compact" page-size="50" empty-text="Ссылок пока нет — подключите Вебмастер"></nv-table></nv-card>
+      ${B&&B.rows&&B.rows.length?'<nv-card heading="Битые ссылки" subtitle="Входящие — внешняя ссылка ведёт на нашу страницу с ошибкой; внутренние — по данным Вебмастера" flush style="margin-top:14px"><nv-table id="seo-br-t" density="compact" page-size="30"></nv-table></nv-card>':""}`;
+    const ch=root.querySelector("#seo-lh-ch");if(ch)ch.data={labels:O.history.map(h=>h.date.slice(8,10)+"."+h.date.slice(5,7)),series:[{name:"Ссылок",values:O.history.map(h=>h.total)}]};
+    wireTable(root,"seo-lk-t",L.rows||[],[{key:"source_url",label:"Донор",render:r=>`<a href="${esc(r.source_url)}" target="_blank" rel="noopener">${seoShort(r.source_url)}</a>`},
+      {key:"target_url",label:"Куда",render:r=>`<span class="cell-s">${seoShort(r.target_url)}</span>`},{key:"anchor",label:"Анкор",render:r=>esc(r.anchor||"—")},
+      {key:"rel",label:"rel"},{key:"status",label:"Статус",render:r=>seoLst(r.status)+(r.noindex?' <nv-badge tone="warning">noindex</nv-badge>':"")},
+      {key:"discovery_date",label:"Найдена",sort:true}]);
+    if(B&&B.rows&&B.rows.length)wireTable(root,"seo-br-t",B.rows.map((b,i)=>({id:i,...b})),[{key:"kind",label:"Тип",render:b=>b.kind==="incoming"?"входящая":"внутренняя"},
+      {key:"source_url",label:"Откуда",render:b=>seoShort(b.source_url)},{key:"destination_url",label:"Куда",render:b=>seoShort(b.destination_url)},{key:"reason",label:"Причина"}]);
+  }}
+},
+donors(){
+  const p=seoP();
+  if(!SEO.loaded)return{title:"Доноры конкурентов",body:'<nv-skeleton count="4"></nv-skeleton>',after(){seoLoad().then(()=>N.refresh())}};
+  if(!p)return{title:"Доноры конкурентов",body:seoEmpty()};
+  const D=SEO.lopp;
+  return{title:"Доноры конкурентов, которых нет у нас",sub:"Сайты, где есть ссылки на конкурентов, а на нас — нет. Сортировка по числу конкурентов на доноре",
+  actions:SEO.canEdit?'<nv-button icon="radar" data-act="seoLinksScan">Найти доноров</nv-button><nv-button variant="secondary" icon="scan-search" data-act="seoLinksCheck" data-target="competitors">Перепроверить</nv-button>':"",
+  body:seoBar()+`<div id="seo-dn">${!D?'<nv-skeleton count="5"></nv-skeleton>':""}</div>`,
+  after(root){
+    if(!D){seoFetch("lopp","/links/opportunities");return}
+    const el=root.querySelector("#seo-dn");if(D.error){el.innerHTML=`<nv-error-state heading="Не загрузилось" text="${esc(D.error)}"></nv-error-state>`;return}
+    const rows=D.rows||[];
+    el.innerHTML=`<nv-callout tone="info" heading="Откуда доноры">Поиск упоминаний конкурентов через Yandex Search API («домен» и бренд без самого сайта), затем краулер проверяет, что на странице есть ссылка. Полного индекса ссылок рунета бесплатно нет — платный источник (Ahrefs / Majestic / Serpstat) подключается ключом, Common Crawl — в плане.</nv-callout>
+      <div class="grid g3" style="margin:14px 0">${stat("Доноров-возможностей",rows.length)}${stat("На 2+ конкурентах",rows.filter(r=>r.n_competitors>1).length)}${stat("С follow-ссылками",rows.filter(r=>r.follow).length)}</div>
+      ${rows.length?'<nv-card flush><nv-table id="seo-dn-t" density="compact" page-size="50"></nv-table></nv-card>':`<nv-card><nv-empty icon="radar" heading="Доноров пока нет" text="Нажмите «Найти доноров» — около 2 запросов к Search API на конкурента."></nv-empty></nv-card>`}`;
+    if(rows.length)wireTable(root,"seo-dn-t",rows.map(r=>({id:r.donor,...r})),[{key:"donor",label:"Донор",render:r=>`<b>${esc(r.donor)}</b><div class="cell-s">${r.pages.slice(0,2).map(u=>`<a href="${esc(u)}" target="_blank" rel="noopener">${seoShort(u)}</a>`).join("<br>")}</div>`},
+      {key:"n_competitors",label:"Конкурентов",align:"right",sort:true},{key:"competitors",label:"Кто",render:r=>r.competitors.map(c=>`<nv-chip>${esc(c)}</nv-chip>`).join(" ")},
+      {key:"follow",label:"follow",align:"right",sort:true},{key:"links",label:"Страниц",align:"right",sort:true},
+      ...(SEO.canEdit?[{key:"_p",label:"",align:"right",render:r=>`<nv-button size="sm" variant="ghost" icon="plus" data-act="seoPlAdd" data-donor="${esc(r.pages[0]||"https://"+r.donor+"/")}">В размещения</nv-button>`}]:[])]);
+  }}
+},
+placements(){
+  const p=seoP();
+  if(!SEO.loaded)return{title:"Наши размещения",body:'<nv-skeleton count="4"></nv-skeleton>',after(){seoLoad().then(()=>N.refresh())}};
+  if(!p)return{title:"Наши размещения",body:seoEmpty()};
+  const P=SEO.lpl;
+  return{title:"Наши размещения",sub:"Купленные и размещённые ссылки: краулер каждый день проверяет, что ссылка на месте; при потере — алерт в Telegram",
+  actions:SEO.canEdit?'<nv-button icon="plus" data-act="seoPlAdd">Добавить размещение</nv-button><nv-button variant="secondary" icon="refresh-cw" data-act="seoPlCheck">Проверить все</nv-button>':"",
+  body:seoBar()+`<div id="seo-pl">${!P?'<nv-skeleton count="4"></nv-skeleton>':""}</div>`,
+  after(root){
+    if(!P){seoFetch("lpl","/links/placements");return}
+    const el=root.querySelector("#seo-pl");if(P.error){el.innerHTML=`<nv-error-state heading="Не загрузилось" text="${esc(P.error)}"></nv-error-state>`;return}
+    const rows=P.rows||[],sum=rows.reduce((a,r)=>a+(+r.price||0),0);
+    el.innerHTML=`<div class="grid g4" style="margin-bottom:14px">${stat("Размещений",rows.length)}${stat("Живых",rows.filter(r=>r.status==="live").length)}${stat("Потеряно",rows.filter(r=>r.status==="lost"||r.status==="redirect").length)}${stat("Вложено, ₽",Math.round(sum))}</div>
+      ${rows.length?'<nv-card flush><nv-table id="seo-pl-t" density="compact" page-size="50"></nv-table></nv-card>':`<nv-card><nv-empty icon="link" heading="Размещений нет" text="Добавьте ссылки, которые купили или разместили, — сервис будет следить, чтобы они не пропали."></nv-empty></nv-card>`}`;
+    if(rows.length)wireTable(root,"seo-pl-t",rows,[{key:"donor_url",label:"Донор",render:r=>`<a href="${esc(r.donor_url)}" target="_blank" rel="noopener">${seoShort(r.donor_url)}</a>${r.note?`<div class="cell-s">${esc(r.note)}</div>`:""}`},
+      {key:"target_url",label:"Куда",render:r=>`<span class="cell-s">${seoShort(r.target_url||p.domain)}</span>`},
+      {key:"anchor",label:"Анкор",render:r=>esc(r.found_anchor||r.anchor||"—")+(r.anchor&&r.found_anchor&&r.found_anchor!==r.anchor?' <nv-badge tone="warning">не тот</nv-badge>':"")},
+      {key:"rel",label:"rel"},{key:"status",label:"Статус",sort:true,render:r=>seoLst(r.status)+(r.noindex?' <nv-badge tone="warning">noindex</nv-badge>':"")+(r.robots_blocked?' <nv-badge tone="warning">robots</nv-badge>':"")+(r.indexed===0?' <nv-badge tone="warning">не в индексе</nv-badge>':"")},
+      {key:"price",label:"₽",align:"right",sort:true},{key:"checked_at",label:"Проверено",render:r=>r.checked_at?esc(new Date(r.checked_at*1000).toLocaleString("ru")):"—"},
+      ...(SEO.canEdit?[{key:"_d",label:"",align:"right",render:r=>`<nv-button size="sm" variant="ghost" icon="trash-2" icon-only hint="Удалить" data-act="seoPlDel" data-id="${r.id}">Удалить</nv-button>`}]:[])]);
+  }}
+},
+anchors(){
+  const p=seoP();
+  if(!SEO.loaded)return{title:"Анкоры",body:'<nv-skeleton count="4"></nv-skeleton>',after(){seoLoad().then(()=>N.refresh())}};
+  if(!p)return{title:"Анкоры",body:seoEmpty()};
+  const A=SEO.lanch;
+  return{title:"Распределение анкоров",sub:"Точные / разбавленные / бренд / URL / безанкорные — по живым ссылкам на нас и нашим размещениям",
+  body:seoBar()+`<div id="seo-an">${!A?'<nv-skeleton count="4"></nv-skeleton>':""}</div>`,
+  after(root){
+    if(!A){seoFetch("lanch","/links/anchors");return}
+    const el=root.querySelector("#seo-an");if(A.error){el.innerHTML=`<nv-error-state heading="Не загрузилось" text="${esc(A.error)}"></nv-error-state>`;return}
+    if(!A.total){el.innerHTML=`<nv-card><nv-empty icon="anchor" heading="Анкоров пока нет" text="Анкоры появятся, когда краулер проверит ссылки на нас («Ссылки на нас» → «Проверить ссылки») или живые размещения."></nv-empty></nv-card>`;return}
+    el.innerHTML=`${A.warn?`<nv-callout tone="warning" heading="Точных анкоров ${Math.round(100*A.exact_share)} % — больше 25 %">Разбавьте анкор-лист брендовыми, URL и безанкорными ссылками — переспам точными вхождениями рискован.</nv-callout>`:""}
+      <div class="grid g2" style="margin:14px 0"><nv-card heading="Типы анкоров"><nv-chart id="seo-an-ch" type="hbar" label="Анкоров"></nv-chart></nv-card>
+      <nv-card heading="По страницам" flush><nv-table id="seo-anp-t" density="compact"></nv-table></nv-card></div>
+      <nv-card heading="Анкоры" flush><nv-table id="seo-an-t" density="compact" page-size="50"></nv-table></nv-card>
+      <p class="cell-s">Бренд: ${esc(A.brand_terms.join(", "))} — дополнить можно в Настройках.</p>`;
+    const ch=root.querySelector("#seo-an-ch");if(ch)ch.data={labels:A.distribution.map(d=>d.type),series:[{name:"Анкоров",values:A.distribution.map(d=>d.count)}]};
+    wireTable(root,"seo-anp-t",A.pages.map(x=>({id:x.page,...x})),[{key:"page",label:"Страница",render:x=>seoShort(x.page)},{key:"total",label:"Ссылок",align:"right"},
+      {key:"exact_share",label:"Точных",align:"right",render:x=>`<b style="${x.warn?"color:var(--danger,#c22)":""}">${Math.round(100*x.exact_share)} %</b>`}]);
+    wireTable(root,"seo-an-t",A.anchors.map((x,i)=>({id:i,...x})),[{key:"anchor",label:"Анкор",render:x=>esc(x.anchor||"—")},{key:"type",label:"Тип",sort:true},{key:"rel",label:"rel"},
+      {key:"source_url",label:"Донор",render:x=>seoShort(x.source_url)},{key:"src",label:"Источник"}]);
+  }}
+}
+});
+N.acts.seoLinksSync=()=>seoBg("/links/sync",{},"Синхронизация с Вебмастером запущена").then(()=>setTimeout(()=>{SEO.lov=SEO.llist=SEO.lbroken=null;N.refresh()},30000));
+N.acts.seoLinksCheck=(b,ds)=>seoBg("/links/check?target="+(ds.target||"ours"),{},"Проверка ссылок запущена — до 300 ссылок, несколько минут").then(()=>setTimeout(()=>{seoReset();N.refresh()},60000));
+N.acts.seoLinksScan=()=>{const p=seoP();overlay("modal",{title:"Найти доноров конкурентов",size:"md",service:"seo",
+  body:`<p>По каждому конкуренту (${(p.competitors||[]).length}) — 2 запроса к Search API: «домен» и бренд без самого сайта, ТОП-50. Затем краулер проверяет, есть ли на найденных страницах ссылка на конкурента.</p>
+    <p class="cell-s">Стоимость ≈ ${((p.competitors||[]).length*2*0.48).toFixed(2)} ₽ (синхронные запросы по 0,48 ₽); проверка страниц — бесплатно, 5–15 минут.</p>`,
+  actions:[{label:"Отмена"},{label:"Найти",variant:"primary",icon:"radar",fn(){seoBg("/links/scan-competitors",{depth:50},"Поиск доноров запущен — результаты через 5–15 минут")}}]})};
+N.acts.seoPlAdd=(b,ds)=>{const p=seoP();overlay("modal",{title:"Размещение ссылки",size:"md",service:"seo",
+  body:`<nv-input name="donor_url" label="Страница-донор" value="${esc((ds&&ds.donor)||"")}" placeholder="https://site.ru/stat-ya" required></nv-input>
+    <nv-input name="target_url" label="Куда ведёт (пусто — любая страница ${esc(p.domain)})" placeholder="https://${esc(p.domain)}/products/wheel/"></nv-input>
+    <nv-input name="anchor" label="Ожидаемый анкор"></nv-input><div class="grid g2"><nv-input name="price" label="Цена, ₽" type="number"></nv-input><nv-input name="placed_at" label="Дата размещения" placeholder="${new Date().toISOString().slice(0,10)}"></nv-input></div>
+    <nv-input name="note" label="Заметка (биржа, контакт)"></nv-input>`,
+  actions:[{label:"Отмена"},{label:"Добавить",variant:"primary",icon:"plus",fn(r,close){const v=formVals(r);if(!/^https?:\/\//.test(v.donor_url||"")){toast("Укажите адрес страницы-донора",{tone:"warning"});return false}
+    (async()=>{try{await apiPost("/api/v1/seo/projects/"+p.id+"/links/placements",{donor_url:v.donor_url,target_url:v.target_url||"",anchor:v.anchor||"",price:v.price?+v.price:null,placed_at:v.placed_at||"",note:v.note||""});
+      SEO.lpl=null;close();N.go("seo-placements");toast("Добавлено — проверяем ссылку",{tone:"success"});setTimeout(()=>{SEO.lpl=null;N.refresh()},15000)}catch(e){toast(e.message||"Ошибка",{tone:"danger"})}})();return false}}]})};
+N.acts.seoPlCheck=()=>seoBg("/links/placements/check",{},"Проверка размещений запущена").then(()=>setTimeout(()=>{SEO.lpl=null;N.refresh()},20000));
+N.acts.seoPlDel=(b,ds)=>confirmDlg({title:"Удалить размещение?",text:"Следить за этой ссылкой перестанем.",confirm:"Удалить",danger:true,service:"seo",
+  fn(){(async()=>{try{await apiDelete("/api/v1/seo/projects/"+seoP().id+"/links/placements/"+ds.id);SEO.lpl=null;N.refresh()}catch(e){toast(e.message||"Ошибка",{tone:"danger"})}})()}});
+
 N.register({id:"seo",name:"SEO",short:"SEO",tag:"Позиции и конкуренты",icon:"search",rail:"main",status:"ready",
   desc:"Позиции сайта и конкурентов в Яндексе и Google через официальные API, видимость, ключи",
   metric:()=>SEO.projects.length?SEO.projects.length+" "+plural(SEO.projects.length,"проект","проекта","проектов"):"",
   nav:[{group:"SEO",items:[{id:"positions",label:"Позиции",icon:"list-ordered"},{id:"visibility",label:"Видимость",icon:"line-chart"},
     {id:"keywords",label:"Ключи",icon:"key-round"},{id:"competitors",label:"Конкуренты",icon:"swords"}]},
     {group:"Семантика",items:[{id:"pool",label:"Подбор запросов",icon:"sparkles"},{id:"gap",label:"Gap-анализ",icon:"radar"},{id:"clusters",label:"Кластеры по выдаче",icon:"network"},{id:"top",label:"Анализ ТОП и ТЗ",icon:"file-search"}]},
+    {group:"Ссылки",items:[{id:"links",label:"Ссылки на нас",icon:"link-2"},{id:"donors",label:"Доноры конкурентов",icon:"target"},{id:"placements",label:"Наши размещения",icon:"link"},{id:"anchors",label:"Анкоры",icon:"anchor"}]},
     {group:"Сервис",items:[{id:"journal",label:"Журнал и расход",icon:"scroll-text"},{id:"settings",label:"Настройки",icon:"settings"}]}],
   views:views_seo,seed:()=>({pid:0,engine:"",region:"",days:14,vdays:30,cluster:"",priority:"",domain:"",thr:"4",meth:"soft",gapComp:""})});
 
