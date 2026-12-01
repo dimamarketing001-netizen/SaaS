@@ -9282,7 +9282,7 @@ function studioPropsHtml0(){
       ${bd?ppColor("Цвет рамки","border.color",l.border.color||"#ffffff")+ppRng("Толщина","border.width",l.border.width||4,1,20,1):""}`)
     +(l.src?ppSec("filters","Фильтры",`<div class="stud-presets">${Object.keys(STUDIO_FILTERS).map(k=>`<button type="button" class="${(l.filterName||"none")===k?"on":""}" data-act-filter="${k}"><i style="filter:${studioFilterCss(STUDIO_FILTERS[k])}"></i>${STUDIO_FILTER_LABELS[k]}</button>`).join("")}</div>
       ${["brightness:Яркость:50:150","contrast:Контраст:50:160","saturate:Насыщенность:0:200","blur:Размытие:0:12"].map(x=>{const[k,lb,mn,mx]=x.split(":"),v=fl[k]!=null?fl[k]:(k==="blur"?0:100);return ppRng(lb,"filter."+k,v,+mn,+mx,1)}).join("")}`,l.filterName&&l.filterName!=="none"?STUDIO_FILTER_LABELS[l.filterName]:""):"")
-    +(l.src?studioPhotoCCHtml(l)+studioPhotoFxHtml(l)+studioCAIHtml(l)+studioArtFxHtml(l):"")
+    +(l.src?`<button type="button" class="pp-btn" data-act-photoed style="width:100%;margin-bottom:8px">${ic("scan-face",14)}Открыть в фоторедакторе</button>`+studioPhotoCCHtml(l)+studioPhotoFxHtml(l)+studioCAIHtml(l)+studioArtFxHtml(l):"")
     +studioShadowSecHtml(l)+studioPosHtml(l)+studioLayerSecHtml(l);
   }
   return"";
@@ -11943,6 +11943,93 @@ function studioTraceToLayers(T,box){const g="g"+studioUid(),pt=(p,W,H)=>({x:p[0]
    цвета списком (лишний — например, фон — снимается галочкой), картинку можно перетащить, вставить Ctrl+V или выбрать заново.
    src: {canvas} — картинка; o0: {layer} — заменить фото в дизайне. Без src — пустой экран с местом для картинки. */
 let studioVxOpen=null;
+/* ---------- Фоторедактор: полный экран, как «Фото → SVG» (.vx). Шаги правок — история; инструмент считает от картинки ДО него ---------- */
+const STUDIO_PE_PRE=[["natural","Натурально"],["business","Деловой"],["beauty","Бьюти"],["character","Характер"]];
+const STUDIO_PE_DEF={natural:{tone:.5,skin:.4,blemish:.7,undereye:.4,eyes:.4,teeth:.4,hair:.4,light:.35,sharp:.4},business:{tone:.6,skin:.5,blemish:.8,undereye:.5,eyes:.45,teeth:.5,hair:.45,light:.45,sharp:.45},beauty:{tone:.6,skin:1.15,blemish:1,undereye:.9,eyes:.7,teeth:.7,hair:.7,light:.8,sharp:.4},character:{tone:.5,skin:.15,blemish:.2,undereye:.15,eyes:.5,teeth:.3,hair:.6,light:.5,sharp:.6}};
+const STUDIO_PE_RNG=[["tone","Проявка: свет и цвет"],["skin","Ровная кожа"],["blemish","Прыщи"],["undereye","Под глазами"],["eyes","Глаза"],["teeth","Зубы"],["hair","Волосы"],["light","Объём лица"],["sharp","Резкость"]];
+const STUDIO_PE_BG=[["white","#f6f6f7"],["grey","#8d8d92"],["dark","#2a2a2e"],["beige","#d8c9b4"],["warm","#e0934a"],["blue","#2f74c9"],["green","#5c7a58"],["pink","#e0a0ad"]],STUDIO_PE_BGN={white:"Белый",grey:"Серый",dark:"Тёмный",beige:"Бежевый",warm:"Тёплый",blue:"Синий",green:"Зелёный",pink:"Розовый"};
+const STUDIO_PE_BGR=[["match","Подгонка света"],["wrap","Блик от фона"],["rim","Контровой свет"],["shadow","Тень на полу"],["blur","Размытие фона"]];
+async function studioPhotoEdLayer(l){try{studioPhotoEd({canvas:await studioLayerCanvas(l,2400)},{layer:l})}catch(e){toast("Не удалось открыть фото: "+(e.message||""),{tone:"danger"})}}
+function studioPhotoEd(src,o0){if(studioVxOpen)studioVxOpen.close();
+  let hist=[],hi=-1,view="after",zoom=0,preset="natural",P={...STUDIO_PE_DEF.natural},prev=null,seq=0,timer=0,busy=false,dead=false,tool="ret";
+  let fg=null,fgBase=null,bgK="",bgFile="",fine=false,Bp={match:.45,wrap:.5,rim:.5,shadow:.6,blur:0},brush="",bsz=60,fgUndo=[],stroke=null;
+  const cur=()=>hi<0?null:hist[hi],alphaOf=cv=>{const c=document.createElement("canvas"),k=Math.min(1,200/Math.max(cv.width,cv.height));c.width=Math.max(1,cv.width*k|0);c.height=Math.max(1,cv.height*k|0);const g=c.getContext("2d");g.drawImage(cv,0,0,c.width,c.height);const d=g.getImageData(0,0,c.width,c.height).data;for(let i=3;i<d.length;i+=4)if(d[i]<250)return true;return false};
+  /* сервер принимает до 12 МБ на картинку, nginx — 20 МБ на запрос: крупный PNG с прозрачностью шлём как WebP */
+  const toUrl=cv=>{if(!alphaOf(cv))return cv.toDataURL("image/jpeg",0.95);let u=cv.toDataURL("image/png");if(u.length>1e7)u=cv.toDataURL("image/webp",0.95);return u};
+  const canvasOf=im=>{const k=Math.min(1,3000/Math.max(im.naturalWidth||im.width,im.naturalHeight||im.height)),c=document.createElement("canvas");c.width=Math.max(1,Math.round((im.naturalWidth||im.width)*k));c.height=Math.max(1,Math.round((im.naturalHeight||im.height)*k));c.getContext("2d").drawImage(im,0,0,c.width,c.height);return c};
+  const loadU=u=>new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>no(new Error("картинка не читается"));i.src=u});
+  const root=document.createElement("div");root.className="vx pe";root.dataset.svc="studio";root.tabIndex=-1;root.setAttribute("role","dialog");root.setAttribute("aria-label","Фоторедактор");
+  root.innerHTML=`<header class="vx-top"><button type="button" class="vx-back" data-pe="close" data-tip="Esc">${ic("arrow-left",16)}<span>К дизайну</span></button>
+    <div class="vx-title"><b>Фоторедактор</b><span>Ретушь и смена фона: лицо не перерисовывается</span></div>
+    <div class="vx-mid"><nv-segmented data-pev value="after" options="after:Результат|before:До|side:Рядом"></nv-segmented>
+      <div class="vx-zoom"><button type="button" data-pe="zout" aria-label="Мельче">${ic("minus",15)}</button><button type="button" data-pe="fit" class="vx-zv" data-tip="По размеру окна">—</button><button type="button" data-pe="zin" aria-label="Крупнее">${ic("plus",15)}</button></div>
+      <div class="vx-zoom"><button type="button" data-pe="undo" aria-label="Отменить" data-tip="Ctrl+Z">${ic("undo-2",15)}</button><button type="button" data-pe="redo" aria-label="Повторить" data-tip="Ctrl+Shift+Z">${ic("redo-2",15)}</button></div></div>
+    <div class="vx-act"><label class="nv-btn v-ghost s-sm" for="pe-file">${ic("image-up",14)}Другое фото</label><input type="file" id="pe-file" accept="image/*" class="sr">
+      <nv-button variant="secondary" size="sm" icon="download" data-pe="dl">Скачать</nv-button><nv-button variant="primary" size="sm" icon="check" data-pe="ins">${o0&&o0.layer?"Заменить фото":"Вставить в дизайн"}</nv-button></div></header>
+    <div class="vx-body"><div class="vx-stage" data-pestage><div class="vx-canvas" data-pecan></div></div><aside class="vx-side"><div class="stack" style="gap:10px" data-pectl></div><p class="pp-hint" data-peinfo aria-live="polite"></p></aside></div>`;
+  document.body.appendChild(root);const $=s=>root.querySelector(s),stage=$("[data-pestage]"),can=$("[data-pecan]"),say=t=>{$("[data-peinfo]").textContent=t||""};
+  const tabs=()=>`<nv-segmented data-petool value="${tool}" options="ret:Ретушь|bg:Фон"></nv-segmented>`;
+  const bgCtl=()=>`${tabs()}<nv-switch data-pefine label="Тонкие края" description="Волосы, мех. Группы людей лучше без этого режима" ${fine?"checked":""}></nv-switch>
+    <button type="button" class="pp-btn pri" data-pe="cut">${ic("scissors",14)}${fg?"Вырезать заново":"Вырезать фон"}</button>
+    ${fg?`<span class="sect-t">Поправить края</span><div class="vx-sty"><button type="button" data-pebr="" class="${brush===""?"on":""}">Рука</button><button type="button" data-pebr="erase" class="${brush==="erase"?"on":""}">Стереть</button><button type="button" data-pebr="back" class="${brush==="back"?"on":""}">Вернуть</button><button type="button" data-pe="bundo"${fgUndo.length?"":" disabled"}>Отменить мазок</button></div>
+    ${brush?`<nv-range data-pebsz label="Размер кисти" min="5" max="300" step="5" value="${bsz}" unit="px"></nv-range>`:""}
+    <span class="sect-t">Новый фон</span><div class="vx-sw">${STUDIO_PE_BG.map(([k,c])=>`<button type="button" class="vx-swc" style="--c:${c};border:0;${bgK===k?"outline:2px solid var(--svc-ink);outline-offset:2px":""}" data-pebg="${k}" aria-label="${STUDIO_PE_BGN[k]}" data-tip="${STUDIO_PE_BGN[k]}"></button>`).join("")}</div>
+    <div class="vx-sty"><button type="button" data-pebg="" class="${bgK===""?"on":""}">Прозрачный</button><label class="nv-btn v-ghost s-sm" for="pe-bgf">${ic("image-up",14)}${bgK==="file"?"Свой фон ✓":"Свой фон"}</label><input type="file" id="pe-bgf" accept="image/*" class="sr"></div>
+    ${bgK?STUDIO_PE_BGR.map(([k,lb])=>`<nv-range data-pebp="${k}" label="${lb}" min="0" max="100" step="5" value="${Math.round(Bp[k]*100)}" unit="%"></nv-range>`).join(""):""}
+    <button type="button" class="pp-btn pri" data-pe="apply">${ic("check",14)}Применить</button><button type="button" class="pp-btn" data-pe="reset">${ic("rotate-ccw",14)}Сбросить</button>`:""}`;
+  const ctl=()=>{if(tool==="bg"){$("[data-pectl]").innerHTML=bgCtl();return}$("[data-pectl]").innerHTML=`${tabs()}<span class="sect-t">Ретушь портрета</span><div class="vx-sty">${STUDIO_PE_PRE.map(([k,lb])=>`<button type="button" data-pepre="${k}" class="${k===preset?"on":""}">${lb}</button>`).join("")}</div>
+    ${STUDIO_PE_RNG.map(([k,lb])=>`<nv-range data-per="${k}" label="${lb}" min="0" max="${k==="skin"?120:100}" step="5" value="${Math.round(P[k]*100)}" unit="%"></nv-range>`).join("")}
+    <button type="button" class="pp-btn pri" data-pe="apply">${ic("check",14)}Применить</button><button type="button" class="pp-btn" data-pe="reset">${ic("rotate-ccw",14)}Сбросить</button>`};
+  const shown=()=>prev||cur(),fitZ=()=>{const c=shown();if(!c)return 1;const n=view==="side"?2:1;return Math.max(.03,Math.min((stage.clientWidth-56-(n-1)*16)/(c.width*n),(stage.clientHeight-56)/c.height))};
+  const paint=()=>{const c=shown(),b=hist[0];if(!c){can.innerHTML=`<label class="vx-drop" for="pe-file">${ic("image-up",34)}<b>Перетащите фото сюда</b><span>или вставьте его (Ctrl+V), или нажмите, чтобы выбрать файл · PNG, JPG, WebP</span></label>`;$(".vx-zv").textContent="—";return}
+    const z=zoom||fitZ(),pane=(cv,t)=>{const d=document.createElement("figure");d.className="vx-fig";const q=document.createElement("div");q.className="vx-pane";q.style.cssText=`width:${Math.round(cv.width*z)}px;height:${Math.round(cv.height*z)}px`;const im=document.createElement("canvas");im.width=cv.width;im.height=cv.height;im.getContext("2d").drawImage(cv,0,0);im.style.cssText="width:100%;height:100%;display:block";q.appendChild(im);if(t){const f=document.createElement("figcaption");f.textContent=t;d.appendChild(f)}d.appendChild(q);return d};
+    can.replaceChildren(...(view==="side"?[pane(b,"До"),pane(c,"После")]:[pane(view==="before"?b:c,"")]));$(".vx-zv").textContent=Math.round(z*100)+"%"};
+  const setZoom=z=>{zoom=Math.min(8,Math.max(.03,z));paint()};
+  const push=cv=>{hist=hist.slice(0,hi+1);hist.push(cv);if(hist.length>12)hist.splice(1,1);hi=hist.length-1;prev=null;paint()};
+  const retouch=async()=>{const c=cur();if(!c)return;const my=++seq;busy=true;say("Обрабатываю…");
+    try{const r=await apiPost("/api/v1/studio/photo/retouch",{image:toUrl(c),preset,params:P});const im=await loadU(r.data_url);if(dead||my!==seq)return;prev=canvasOf(im);busy=false;say(r.faces?`Лиц: ${r.faces}${r.spots?` · убрано точек: ${r.spots}`:""}`:"Лицо не найдено — правятся только свет, цвет и резкость");paint()}
+    catch(e){if(dead||my!==seq)return;busy=false;say("Не получилось: "+(e.message||e))}};
+  const clone=c=>{const k=document.createElement("canvas");k.width=c.width;k.height=c.height;k.getContext("2d").drawImage(c,0,0);return k};
+  const cut=async()=>{const c=cur();if(!c||busy)return;const my=++seq;busy=true;prev=null;fg=null;brush="";ctl();say("Вырезаю фон… 20–60 секунд");
+    try{const r=await apiPost("/api/v1/studio/photo/cutout",{image:toUrl(c),fine});const im=await loadU(r.data_url);if(dead||my!==seq)return;fg=clone(canvasOf(im));fgBase=c;fgUndo=[];busy=false;say("Готово. Выберите фон или поправьте края кистью");prev=clone(fg);ctl();paint();if(bgK)laterBg()}
+    catch(e){if(dead||my!==seq)return;busy=false;say("Не получилось: "+(e.message||e));ctl()}};
+  const bgRun=async()=>{if(!fg||!bgK)return;const my=++seq;busy=true;say("Подгоняю свет…");
+    try{const r=await apiPost("/api/v1/studio/photo/background",{image:toUrl(fg),bg:bgK==="file"?bgFile:null,studio:bgK,params:Bp});const im=await loadU(r.data_url);if(dead||my!==seq)return;prev=canvasOf(im);busy=false;say("");paint()}
+    catch(e){if(dead||my!==seq)return;busy=false;say("Не получилось: "+(e.message||e))}};
+  const laterBg=()=>{clearTimeout(timer);seq++;if(!fg)return;if(!bgK){busy=false;prev=clone(fg);say("");paint();return}busy=true;say("Подгоняю свет…");timer=setTimeout(bgRun,450)};
+  const dropFg=()=>{fg=null;fgBase=null;fgUndo=[];brush="";bgK="";bgFile="";stroke=null};
+  const dab=(x,y)=>{const g=fg.getContext("2d"),r=bsz/2;g.save();g.beginPath();g.arc(x,y,r,0,7);if(brush==="erase"){g.globalCompositeOperation="destination-out";g.fill()}else{g.clip();g.clearRect(x-r,y-r,bsz,bsz);g.drawImage(fgBase,0,0)}g.restore()};
+  const evXY=e=>{const q=can.querySelector(".vx-pane:last-of-type canvas")||can.querySelector("canvas"),b=q.getBoundingClientRect();return[(e.clientX-b.left)/b.width*fg.width,(e.clientY-b.top)/b.height*fg.height]};
+  const strokeTo=e=>{const [x,y]=evXY(e),n=Math.max(1,Math.ceil(Math.hypot(x-stroke[0],y-stroke[1])/(bsz/5)));for(let i=1;i<=n;i++)dab(stroke[0]+(x-stroke[0])*i/n,stroke[1]+(y-stroke[1])*i/n);stroke=[x,y];const q=can.querySelector("canvas"),g=q.getContext("2d");g.clearRect(0,0,q.width,q.height);g.drawImage(fg,0,0)};
+  const setTool=t=>{if(t===tool)return;cancel();dropFg();tool=t;say("");ctl();paint();if(t==="ret")later()};
+  const later=()=>{if(!cur())return;clearTimeout(timer);seq++;busy=true;say("Обрабатываю…");timer=setTimeout(retouch,450)};
+  const cancel=()=>{clearTimeout(timer);seq++;busy=false;prev=null};
+  const setImg=cv=>{cancel();dropFg();hist=[];hi=-1;zoom=0;push(cv);say("");ctl();if(tool==="ret")later()};
+  const loadFile=async f=>{if(!f||!/^image\//.test(f.type)){toast("Нужна картинка (PNG, JPG, WebP)",{tone:"warning"});return}const u=URL.createObjectURL(f);try{const im=await loadU(u);if(!dead)setImg(canvasOf(im))}catch(e){toast("Картинка не читается",{tone:"danger"})}finally{URL.revokeObjectURL(u)}};
+  const go=d=>{const n=hi+d;if(n<0||n>=hist.length)return;cancel();if(fg){dropFg();ctl()}hi=n;say("");paint()};
+  const commit=()=>{if(busy){toast("Дождитесь обработки",{tone:"warning"});return false}if(prev)push(prev);return !!cur()};
+  const insert=()=>{if(!commit())return;const cv=cur(),url=toUrl(cv),d=studioDesign(),F=studioFmtOf(d);let box;
+    if(o0&&o0.layer&&d.layers.includes(o0.layer)){const l=o0.layer,n=Object.assign(studioLayerDefaults("image"),{x:l.x,y:l.y,w:l.w,h:l.h,rotation:l.rotation||0,src:url,name:"Фото: ретушь"});delete n.placeholder;studioBeforeChange();l.hidden=true;d.layers.splice(d.layers.indexOf(l)+1,0,n);d.selectedId=n.id}
+    else{const ar=cv.width/cv.height,fa=F.w/F.h;let w=70,h=w*fa/ar;if(h>70){h=70;w=h*ar/fa}box={x:(100-w)/2,y:(100-h)/2,w,h};studioBeforeChange();const n=Object.assign(studioLayerDefaults("image"),box,{src:url,name:"Фото: ретушь"});delete n.placeholder;d.layers.push(n);d.selectedId=n.id}
+    close();studioMultiSel=[];NEON.save();N.refresh();toast("Фото вставлено, исходник скрыт в слоях",{tone:"success"})};
+  root.addEventListener("click",e=>{const pb=e.target.closest("[data-pepre]");if(pb){preset=pb.dataset.pepre;P={...STUDIO_PE_DEF[preset]};ctl();later();return}
+    const bb=e.target.closest("[data-pebr]");if(bb){brush=bb.dataset.pebr;view="after";const sg=$("[data-pev]");if(sg)sg.value="after";if(brush&&fg){paint();say("Красьте по фото: "+(brush==="erase"?"стирает лишнее":"возвращает исходник"))}ctl();return}
+    const bk=e.target.closest("[data-pebg]");if(bk){bgK=bk.dataset.pebg;brush="";ctl();laterBg();return}
+    const b=e.target.closest("[data-pe]");if(!b)return;const k=b.dataset.pe;
+    if(k==="close")close();else if(k==="fit"){zoom=0;paint()}else if(k==="zin")setZoom((zoom||fitZ())*1.25);else if(k==="zout")setZoom((zoom||fitZ())/1.25);else if(k==="undo")go(-1);else if(k==="redo")go(1);
+    else if(k==="apply"){if(prev&&commit()){if(fg){dropFg();ctl()}toast("Применено. Отменить — Ctrl+Z")}}else if(k==="cut")cut();else if(k==="bundo"){const u=fgUndo.pop();if(u){fg=u;ctl();laterBg()}}else if(k==="reset"){cancel();dropFg();ctl();say("");paint()}else if(k==="ins")insert();
+    else if(k==="dl"){if(!commit())return;const cv=cur(),png=alphaOf(cv);cv.toBlob(bl=>studioDownload(bl,"photo."+(png?"png":"jpg")),png?"image/png":"image/jpeg",0.95)}});
+  root.addEventListener("nv-change",e=>{const el=e.target,v=e.detail&&e.detail.value!=null?e.detail.value:el.value;if(el.matches("[data-petool]")){setTool(v);return}if(el.matches("[data-pefine]")){fine=!!v;return}if(el.matches("[data-pebsz]")){bsz=+v;return}if(el.matches("[data-pebp]")){Bp[el.dataset.pebp]=+v/100;laterBg();return}if(el.matches("[data-pev]")){view=v;zoom=0;paint()}else if(el.matches("[data-per]")){P[el.dataset.per]=Math.max(0,+v/100);later()}});
+  root.addEventListener("change",e=>{if(e.target.id==="pe-bgf"){const f=e.target.files[0];e.target.value="";if(!f)return;const u=URL.createObjectURL(f);loadU(u).then(im=>{if(dead)return;{const c0=canvasOf(im),k=Math.min(1,2000/Math.max(c0.width,c0.height)),c=document.createElement("canvas");c.width=Math.round(c0.width*k);c.height=Math.round(c0.height*k);c.getContext("2d").drawImage(c0,0,0,c.width,c.height);bgFile=c.toDataURL("image/jpeg",0.88)};bgK="file";brush="";ctl();laterBg()}).catch(()=>toast("Картинка не читается",{tone:"danger"})).finally(()=>URL.revokeObjectURL(u));return}if(e.target.id==="pe-file"){const f=e.target.files[0];e.target.value="";loadFile(f)}});
+  stage.addEventListener("wheel",e=>{if(!(e.ctrlKey||e.metaKey)||!cur())return;e.preventDefault();setZoom((zoom||fitZ())*(e.deltaY<0?1.15:1/1.15))},{passive:false});
+  let pan=null;stage.addEventListener("mousedown",e=>{if(e.button!==0||e.target.closest(".vx-drop"))return;if(brush&&fg&&view==="after"&&e.target.closest(".vx-pane")){fgUndo.push(clone(fg));if(fgUndo.length>4)fgUndo.shift();stroke=evXY(e);strokeTo(e);e.preventDefault();return}pan={x:e.clientX,y:e.clientY,l:stage.scrollLeft,t:stage.scrollTop};stage.classList.add("pan");e.preventDefault()});
+  const mm=e=>{if(stroke){strokeTo(e);return}if(pan){stage.scrollLeft=pan.l-(e.clientX-pan.x);stage.scrollTop=pan.t-(e.clientY-pan.y)}},mu=()=>{if(stroke){stroke=null;ctl();laterBg()}pan=null;stage.classList.remove("pan")};
+  const keys=e=>{if(e.key==="Escape"){e.preventDefault();close()}else if((e.ctrlKey||e.metaKey)&&e.code==="KeyZ"){e.preventDefault();go(e.shiftKey?1:-1)}e.stopPropagation()};
+  const keyOut=e=>{if(!root.contains(e.target))keys(e)},onPaste=e=>{const f=[...((e.clipboardData||{}).files||[])].find(x=>/^image\//.test(x.type));e.stopPropagation();if(f){e.preventDefault();loadFile(f)}};
+  const onDrag=e=>{e.preventDefault();e.stopPropagation();root.classList.toggle("drag",e.type==="dragover")},onDrop=e=>{onDrag(e);loadFile(e.dataTransfer&&e.dataTransfer.files[0])},onResize=()=>{if(!zoom)paint()};
+  root.addEventListener("keydown",keys);window.addEventListener("keydown",keyOut,true);window.addEventListener("paste",onPaste,true);["dragover","dragleave"].forEach(t=>root.addEventListener(t,onDrag));root.addEventListener("drop",onDrop);window.addEventListener("mousemove",mm);window.addEventListener("mouseup",mu);window.addEventListener("resize",onResize);
+  const close=()=>{dead=true;cancel();window.removeEventListener("keydown",keyOut,true);window.removeEventListener("paste",onPaste,true);window.removeEventListener("mousemove",mm);window.removeEventListener("mouseup",mu);window.removeEventListener("resize",onResize);root.remove();if(studioVxOpen&&studioVxOpen.root===root)studioVxOpen=null};
+  studioVxOpen={close,root};ctl();paint();root.focus();if(src&&src.canvas)setImg(canvasOf(src.canvas))}
 async function studioTraceDlg(src,o0){if(studioVxOpen)studioVxOpen.close();
   let cv=null,preset="logo",o={...STUDIO_TRACE_PRESETS.logo,dropBg:false},T=null,busy=false,again=false,view="svg",zoom=0,off=new Set(),srcUrl="";
   /* «Фото — детально»: стиль и цвета меняются мгновенно по готовым контурам */
@@ -12126,7 +12213,7 @@ function studioBrandHtml(){
   ${b.logo?`<div class="row" style="gap:6px"><nv-button size="sm" variant="secondary" icon="image" data-act="studLogoPlace">Логотип на холст</nv-button><nv-button size="sm" variant="ghost" icon="x" icon-only hint="Убрать логотип" data-act="studLogoClear"></nv-button></div>`:`<label class="nv-btn v-secondary s-sm" for="stud-logo-file" style="width:100%;justify-content:center">${ic("upload",14)}Логотип бренда</label>`}`;
 }
 /* ===================== Студия v3: панели, контекст, меню ===================== */
-const STUDIO_TABS=[["templates","layout-template","Шаблоны"],["elements","shapes","Элементы"],["favs","bookmark","Избранное"],["text","type","Текст"],["uploads","upload","Загрузки"],["vector","spline","Вектор"],["photos","image","Фото"],["brand","palette","Стиль"],["ai","sparkles","ИИ"],["layers","layers","Слои"],["history","history","История"]];
+const STUDIO_TABS=[["templates","layout-template","Шаблоны"],["elements","shapes","Элементы"],["favs","bookmark","Избранное"],["text","type","Текст"],["uploads","upload","Загрузки"],["vector","spline","Вектор"],["photoed","scan-face","Фоторедактор"],["photos","image","Фото"],["brand","palette","Стиль"],["ai","sparkles","ИИ"],["layers","layers","Слои"],["history","history","История"]];
 const STUDIO_TEXT_PRESETS=[
   {k:"headline",label:"Добавить заголовок",style:"font-size:21px;font-weight:800",l:{text:"Заголовок",fontSize:9,weight:"800",x:8,y:12,w:84,h:16,role:"headline"}},
   {k:"subheadline",label:"Добавить подзаголовок",style:"font-size:16px;font-weight:700",l:{text:"Подзаголовок",fontSize:5,weight:"700",x:8,y:32,w:84,h:10,role:"subheadline"}},
@@ -13184,6 +13271,7 @@ editor(){
         const caS=e.target.closest("[data-act-caistyle]");
         if(caS){studioCAI.style=caS.dataset.actCaistyle;studioRenderSidebar(root);return}
         if(e.target.closest("[data-act-caigo]")){studioCAIStart(l);return}
+        if(e.target.closest("[data-act-photoed]")){studioPhotoEdLayer(l);return}
         const caU=e.target.closest("[data-act-caiuse]");if(caU){studioCAIUse(l,+caU.dataset.actCaiuse);return}
         const arD=e.target.closest("[data-act-artdir]");
         if(arD){const A=studioArtFx;if(A.lid!==l.id){A.lid=l.id;A.th={}}A.dir=arD.dataset.actArtdir;studioRenderSidebar(root);studioArtFxGen(l);return}
@@ -15458,7 +15546,7 @@ Object.assign(N.acts,{
     (x.pages||[{layers:x.layers}]).forEach(p=>p.layers.forEach(l=>l.id=studioUid()));
     studioResetEphemeral();studioStartDismissed=true;S.studio.editor=x;N.go("studio-editor");studioPersist({silent:true});toast("Шаблон открыт новым дизайном",{tone:"success"})}catch(err){toast(err.message,{tone:"danger"})}},
   async studDelUserTpl(a,d,e){if(e)e.stopPropagation();try{await apiDelete("/api/v1/studio/designs/"+d.id);studioUserTpls=(studioUserTpls||[]).filter(x=>String(x.id)!==String(d.id));studioRefreshPanel()}catch(err){toast(err.message,{tone:"danger"})}},
-  studTab(a,d){if(d.tab==="vector"){studioTraceDlg();return}document.body.classList.remove("pp-open");S.studio.tab=S.studio.tab===d.tab?"":d.tab;N.refresh();NEON.save();if(S.studio.tab==="templates")setTimeout(()=>studioPaintTplThumbs(document),0)},
+  studTab(a,d){if(d.tab==="vector"){studioTraceDlg();return}if(d.tab==="photoed"){studioPhotoEd();return}document.body.classList.remove("pp-open");S.studio.tab=S.studio.tab===d.tab?"":d.tab;N.refresh();NEON.save();if(S.studio.tab==="templates")setTimeout(()=>studioPaintTplThumbs(document),0)},
   studShortcuts:studioShortcuts,
   studDownload(a){studioDownloadMenu(a)},
   studMore(a){studioMoreMenu(a)},
