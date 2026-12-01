@@ -15968,6 +15968,311 @@ N.register({id:"posts",name:"Публикации",short:"Посты",tag:"Conte
   views:views_posts,seed:()=>({mode:"month",month:null,weekStart:null})});
 
 
+/* ---------- SEO (2026-12-01): позиции в Яндексе/Google через официальные API, конкуренты, видимость; /api/v1/seo ----------
+   Проектов несколько (первый — lassox.ru). Выдача — Yandex Search API / XMLRiver (HTML поисковиков не парсим).
+   S.seo — выбор пользователя (проект, регион, поисковик, период, фильтры); SEO — загруженные данные. */
+const SEO={projects:[],loaded:false,canEdit:false,pos:null,vis:null,kw:null,settings:null,tasks:null,busy:false};
+const SEO_REG={213:"Москва",225:"Россия",2:"Санкт-Петербург",54:"Екатеринбург",65:"Новосибирск"};
+function seoP(){return SEO.projects.find(p=>p.id===S.seo.pid)||SEO.projects[0]||null}
+function seoQ(extra){const p=seoP();return{engine:S.seo.engine||"yandex",region:S.seo.region||(p?String(p.regions).split(",")[0]:213),...(extra||{})}}
+async function seoLoad(force){
+  if(SEO.loaded&&!force)return;
+  try{const r=await api("/api/v1/seo/projects");SEO.projects=r.projects||[];SEO.canEdit=!!r.can_edit;SEO.loaded=true;
+    if(!seoP()&&SEO.projects[0])S.seo.pid=SEO.projects[0].id;else if(seoP())S.seo.pid=seoP().id}
+  catch(e){SEO.loaded=true;toast("SEO: не удалось загрузить проекты — "+(e.message||""),{tone:"danger"})}
+}
+function seoReset(){SEO.pos=SEO.vis=SEO.kw=SEO.settings=SEO.tasks=null}
+async function seoFetch(key,path,params){const p=seoP();if(!p)return;try{SEO[key]=await api("/api/v1/seo/projects/"+p.id+path,params);N.refresh()}catch(e){SEO[key]={error:e.message||"ошибка"};N.refresh()}}
+function seoRegions(p){return String(p.regions||"213").split(",").map(x=>x.trim()).filter(Boolean)}
+function seoBar(extra){
+  const p=seoP();if(!p)return"";
+  const opts=SEO.projects.map(x=>x.id+":"+esc(x.name+" · "+x.domain)).join("|");
+  const regs=seoRegions(p).map(r=>r+":"+esc(SEO_REG[r]||("Регион "+r))).join("|");
+  const engs=String(p.engines||"yandex").split(",").map(e=>e+":"+(e==="google"?"Google":"Яндекс")).join("|");
+  return `<div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:14px">
+    <nv-select label="Проект" value="${p.id}" options="${opts}" data-chg="seoSet" data-key="pid" style="min-width:240px"></nv-select>
+    <nv-select label="Регион" value="${esc(String(seoQ().region))}" options="${regs}" data-chg="seoSet" data-key="region"></nv-select>
+    ${engs.includes("|")?`<nv-select label="Поисковик" value="${esc(seoQ().engine)}" options="${engs}" data-chg="seoSet" data-key="engine"></nv-select>`:""}
+    ${extra||""}</div>`;
+}
+function seoEmpty(){
+  return `<nv-card><nv-empty icon="search" heading="Проектов пока нет" text="Проект — сайт, позиции которого отслеживаем вместе с конкурентами. Начните с lassox.ru или своего домена.">${SEO.canEdit?'<nv-button icon="plus" data-act="seoNewProject">Создать проект</nv-button>':""}</nv-empty></nv-card>`;
+}
+function seoPosCell(p,prev){
+  if(p==null)return `<span class="muted">—</span>`;
+  let tone="";if(prev!=null&&p<prev)tone="color:var(--success,#0a7a3b)";else if(prev!=null&&p>prev)tone="color:var(--danger,#c22)";else if(prev==null&&p)tone="";
+  const top=p<=3?"font-weight:700":p<=10?"font-weight:600":"";
+  return `<span style="${tone};${top}">${p}${prev!=null&&p!==prev?`<small style="margin-left:3px">${p<prev?"↑":"↓"}${Math.abs(prev-p)}</small>`:""}</span>`;
+}
+async function seoDownload(view,fmt){
+  const p=seoP();if(!p)return;
+  const u=new URL(API_BASE+"/api/v1/seo/projects/"+p.id+"/export");Object.entries(seoQ({view,fmt,days:S.seo.days||30})).forEach(([k,v])=>u.searchParams.set(k,v));
+  try{const r=await netFetch(u,{headers:{Authorization:"Bearer "+session.token}});if(!r.ok)throw new Error("HTTP "+r.status);
+    studioDownload(await r.blob(),`seo-${p.domain}-${view}.${fmt}`)}catch(e){toast("Экспорт не удался: "+(e.message||""),{tone:"danger"})}
+}
+function seoExportBtn(view){return `<nv-button variant="secondary" icon="download" data-act="seoExport" data-view="${view}">Экспорт</nv-button>`}
+
+const views_seo={
+positions(){
+  const p=seoP();
+  if(!SEO.loaded)return{title:"Позиции",body:'<nv-skeleton count="4"></nv-skeleton>',after(){seoLoad().then(()=>N.refresh())}};
+  if(!p)return{title:"Позиции",sub:"Позиции сайта и конкурентов в Яндексе и Google",body:seoEmpty()};
+  const T=SEO.pos,clusters=(p.clusters||[]);
+  const doms=[p.domain,...(p.competitors||[]).map(c=>c.domain)];
+  const filt=`<nv-select label="Период" value="${S.seo.days||14}" options="7:7 дней|14:14 дней|30:30 дней|90:90 дней" data-chg="seoSet" data-key="days"></nv-select>
+    <nv-select label="Кластер" value="${esc(S.seo.cluster||"")}" options="_:Все кластеры|${clusters.map(c=>esc(c.code)+":"+esc(c.code+" · "+c.name)).join("|")}" data-chg="seoSet" data-key="cluster"></nv-select>
+    <nv-select label="Приоритет" value="${esc(S.seo.priority||"_")}" options="_:Все|P1:P1|P2:P2|P3:P3" data-chg="seoSet" data-key="priority"></nv-select>
+    <nv-select label="Чьи позиции" value="${esc(S.seo.domain||p.domain)}" options="${doms.map(d=>esc(d)+":"+esc(d===p.domain?d+" (мы)":d)).join("|")}" data-chg="seoSet" data-key="domain"></nv-select>`;
+  return{title:"Позиции",sub:p.name+" · "+p.domain+" · ТОП-"+p.depth,
+  actions:`${SEO.canEdit?'<nv-button icon="play" data-act="seoRun">Снять сейчас</nv-button>':""}${seoExportBtn("positions")}`,
+  body:seoBar(filt)+`<div id="seo-pos">${!T?'<nv-skeleton count="6"></nv-skeleton>':""}</div>`,
+  after(root){
+    if(!T){seoFetch("pos","/positions",seoQ({days:S.seo.days||14,cluster:S.seo.cluster||"",priority:S.seo.priority||"",domain:S.seo.domain||""}));return}
+    const el=root.querySelector("#seo-pos");
+    if(T.error){el.innerHTML=`<nv-error-state heading="Позиции не загрузились" text="${esc(T.error)}"></nv-error-state>`;return}
+    if(!T.rows.length){el.innerHTML=`<nv-card><nv-empty icon="key-round" heading="Ключей нет" text="Добавьте ключи или импортируйте ядро (CSV/XLSX) во вкладке «Ключи»."><nv-button icon="upload" data-go="seo-keywords">К ключам</nv-button></nv-empty></nv-card>`;return}
+    const ds=T.dates,rows=T.rows;
+    const top10=rows.filter(r=>r.last&&r.last<=10).length,top3=rows.filter(r=>r.last&&r.last<=3).length,up=rows.filter(r=>r.delta>0).length,down=rows.filter(r=>r.delta<0).length;
+    el.innerHTML=`<div class="grid g4" style="margin-bottom:14px">${stat("Ключей",rows.length)}${stat("В ТОП-3",top3)}${stat("В ТОП-10",top10)}${stat("Выросли / упали",up+" / "+down)}</div>
+      ${ds.length?"":`<nv-callout tone="info" heading="Снимков выдачи ещё нет">Первый съём пройдёт ночью по расписанию (отложенные запросы Search API — с 00:00 до 06:00 МСК) или по кнопке «Снять сейчас» в синхронном режиме. Ключи и доступ к API — в «Настройках».</nv-callout>`}
+      <nv-card flush><nv-table id="seo-pos-t" clickable density="compact" page-size="100"></nv-table></nv-card>`;
+    const short=d=>d.slice(8,10)+"."+d.slice(5,7);
+    const cols=[{key:"phrase",label:"Запрос",sort:true,render:r=>`<div class="cell-t">${esc(r.phrase)}</div><div class="cell-s">${esc([r.cluster,r.priority,r.freq_exact!=null?"точная "+r.freq_exact:""].filter(Boolean).join(" · "))}${r.url_changed?' · <span style="color:var(--warning,#b26b00)">сменилась страница</span>':""}</div>`},
+      ...ds.map((d,i)=>({key:"d"+i,label:short(d),align:"right",render:r=>seoPosCell(r.positions[i],i?r.positions[i-1]:null)})),
+      {key:"delta",label:"Δ",align:"right",sort:true,render:r=>r.delta==null||r.delta===0?'<span class="muted">0</span>':`<b style="color:${r.delta>0?"var(--success,#0a7a3b)":"var(--danger,#c22)"}">${r.delta>0?"+":""}${r.delta}</b>`},
+      {key:"url",label:"Страница",render:r=>r.url?`<span class="cell-s" title="${esc(r.url)}">${esc(r.url.replace(/^https?:\/\/(www\.)?/,"").slice(0,40))}</span>`:'<span class="muted">—</span>'}];
+    wireTable(root,"seo-pos-t",rows,cols,r=>seoCard(r.id));
+  }}
+},
+visibility(){
+  const p=seoP();
+  if(!SEO.loaded)return{title:"Видимость",body:'<nv-skeleton count="4"></nv-skeleton>',after(){seoLoad().then(()=>N.refresh())}};
+  if(!p)return{title:"Видимость",body:seoEmpty()};
+  const V=SEO.vis;
+  return{title:"Видимость",sub:"Доля ключей в ТОП-3 / ТОП-10 и взвешенная видимость (CTR позиции × точная частота)",
+  actions:seoExportBtn("visibility"),
+  body:seoBar(`<nv-select label="Период" value="${S.seo.vdays||30}" options="7:7 дней|30:30 дней|90:90 дней|365:Год" data-chg="seoSet" data-key="vdays"></nv-select>`)+`<div id="seo-vis">${!V?'<nv-skeleton count="4"></nv-skeleton>':""}</div>`,
+  after(root){
+    if(!V){seoFetch("vis","/visibility",seoQ({days:S.seo.vdays||30}));return}
+    const el=root.querySelector("#seo-vis");
+    if(V.error){el.innerHTML=`<nv-error-state heading="Не загрузилось" text="${esc(V.error)}"></nv-error-state>`;return}
+    if(!V.dates.length){el.innerHTML=`<nv-card><nv-empty icon="line-chart" heading="Данных пока нет" text="Видимость появится после первого снимка выдачи."></nv-empty></nv-card>`;return}
+    const ours=V.series[0]||{last:{}},rows=V.series.map((s,i)=>({id:s.domain,domain:s.domain,me:i===0,...s.last})).sort((a,b)=>b.weighted-a.weighted);
+    el.innerHTML=`<div class="grid g4" style="margin-bottom:14px">${stat("Видимость, %",ours.last.weighted)}${stat("В ТОП-3, %",ours.last.top3)}${stat("В ТОП-10, %",ours.last.top10)}${stat("Место среди конкурентов",(rows.findIndex(r=>r.me)+1)+" из "+rows.length)}</div>
+      <nv-card heading="Взвешенная видимость по дням" subtitle="Мы и конкуренты, %"><nv-chart id="seo-vis-ch" label="Видимость, %"></nv-chart></nv-card>
+      <nv-card flush style="margin-top:14px"><nv-table id="seo-vis-t" density="compact"></nv-table></nv-card>`;
+    const ch=root.querySelector("#seo-vis-ch");
+    const top=rows.slice(0,6).map(r=>r.domain);if(!top.includes(ours.domain))top.push(ours.domain);
+    if(ch)ch.data={labels:V.dates.map(d=>d.slice(8,10)+"."+d.slice(5,7)),series:V.series.filter(s=>top.includes(s.domain)).map(s=>({name:s.domain,values:s.points.map(x=>x.weighted)}))};
+    wireTable(root,"seo-vis-t",rows,[{key:"domain",label:"Домен",render:r=>`${esc(r.domain)}${r.me?' <nv-badge tone="info">мы</nv-badge>':""}`},
+      {key:"weighted",label:"Видимость, %",align:"right",sort:true},{key:"top3",label:"ТОП-3, %",align:"right",sort:true},{key:"top10",label:"ТОП-10, %",align:"right",sort:true},{key:"keywords",label:"Ключей в снимке",align:"right"}]);
+  }}
+},
+keywords(){
+  const p=seoP();
+  if(!SEO.loaded)return{title:"Ключи",body:'<nv-skeleton count="4"></nv-skeleton>',after(){seoLoad().then(()=>N.refresh())}};
+  if(!p)return{title:"Ключи",body:seoEmpty()};
+  const K=SEO.kw;
+  return{title:"Ключи",sub:"Запросы проекта: кластер, целевая страница, приоритет, частоты; минус-слова исключают ключ из съёма",
+  actions:`${SEO.canEdit?'<nv-button icon="upload" data-act="seoImport">Импорт CSV / XLSX</nv-button><nv-button variant="secondary" icon="plus" data-act="seoAddKw">Добавить</nv-button>':""}${seoExportBtn("keywords")}`,
+  body:seoBar()+`<div id="seo-kw">${!K?'<nv-skeleton count="6"></nv-skeleton>':""}</div>`,
+  after(root){
+    if(!K){seoFetch("kw","/keywords");return}
+    const el=root.querySelector("#seo-kw");
+    if(K.error){el.innerHTML=`<nv-error-state heading="Не загрузилось" text="${esc(K.error)}"></nv-error-state>`;return}
+    const rows=K.keywords||[];
+    el.innerHTML=`<div class="grid g4" style="margin-bottom:14px">${stat("Ключей",rows.length)}${stat("P1",rows.filter(k=>k.priority==="P1").length)}${stat("Кластеров",new Set(rows.map(k=>k.cluster).filter(Boolean)).size)}${stat("Под минус-словами",rows.filter(k=>k.minus_hit).length)}</div>
+      ${rows.length?'<nv-card flush><nv-table id="seo-kw-t" density="compact" page-size="100"></nv-table></nv-card>':`<nv-card><nv-empty icon="key-round" heading="Ключей пока нет" text="Импортируйте ядро: колонки «запрос», «кластер», «целевой URL», «приоритет». Файл lassox-seo-yadro.xlsx читается целиком: кластеры, частоты, минус-слова и снимок ТОП-10."></nv-empty></nv-card>`}
+      <nv-card heading="Минус-слова" subtitle="Ключи с этими словами не снимаются" style="margin-top:14px"><div class="row" style="gap:6px;flex-wrap:wrap">${(K.minus||[]).map(m=>`<nv-chip title="${esc(m.reason)}">${esc(m.word)}</nv-chip>`).join("")||'<span class="muted">нет</span>'}</div></nv-card>`;
+    if(rows.length)wireTable(root,"seo-kw-t",rows,[
+      {key:"phrase",label:"Запрос",sort:true,render:k=>`<div class="cell-t">${esc(k.phrase)}${k.minus_hit?' <nv-badge tone="warning">минус</nv-badge>':""}${k.active?"":' <nv-badge>выкл</nv-badge>'}</div><div class="cell-s">${esc((k.tags||[]).join(" · "))}</div>`},
+      {key:"cluster",label:"Кластер",sort:true},{key:"priority",label:"Приоритет",sort:true},
+      {key:"target_url",label:"Целевой URL",render:k=>`<span class="cell-s">${esc(k.target_url||"—")}</span>`},
+      {key:"freq_broad",label:"Широкая",align:"right",sort:true},{key:"freq_phrase",label:"«Фразовая»",align:"right",sort:true},{key:"freq_exact",label:"«!Точная»",align:"right",sort:true},
+      ...(SEO.canEdit?[{key:"_e",label:"",align:"right",render:k=>`<nv-button size="sm" variant="ghost" icon="pencil" icon-only hint="Изменить" data-act="seoEditKw" data-id="${k.id}">Изменить</nv-button><nv-button size="sm" variant="ghost" icon="trash-2" icon-only hint="Удалить" data-act="seoDelKw" data-id="${k.id}">Удалить</nv-button>`}]:[])]);
+  }}
+},
+competitors(){
+  const p=seoP();
+  if(!SEO.loaded)return{title:"Конкуренты",body:'<nv-skeleton count="3"></nv-skeleton>',after(){seoLoad().then(()=>N.refresh())}};
+  if(!p)return{title:"Конкуренты",body:seoEmpty()};
+  const cs=p.competitors||[];
+  return{title:"Конкуренты",sub:"Позиции конкурентов считаются из тех же снимков выдачи — отдельных запросов нет",
+  actions:SEO.canEdit?'<nv-button icon="plus" data-act="seoAddComp">Добавить конкурентов</nv-button>':"",
+  body:seoBar()+(cs.length?`<nv-card flush><nv-table id="seo-c-t" density="compact"></nv-table></nv-card>`:`<nv-card><nv-empty icon="swords" heading="Конкурентов нет" text="Добавьте домены — можно списком через запятую."></nv-empty></nv-card>`),
+  after(root){if(cs.length)wireTable(root,"seo-c-t",cs,[{key:"domain",label:"Домен"},{key:"note",label:"Заметка"},
+    ...(SEO.canEdit?[{key:"_d",label:"",align:"right",render:c=>`<nv-button size="sm" variant="danger" icon="trash-2" icon-only hint="Убрать" data-act="seoDelComp" data-id="${c.id}">Убрать</nv-button>`}]:[])])}}
+},
+journal(){
+  const p=seoP();
+  if(!SEO.loaded)return{title:"Журнал",body:'<nv-skeleton count="3"></nv-skeleton>',after(){seoLoad().then(()=>N.refresh())}};
+  if(!p)return{title:"Журнал",body:seoEmpty()};
+  const J=SEO.tasks;
+  return{title:"Журнал и расход",sub:"Съёмы выдачи, расход API за месяц, ошибки и отправленные алерты",
+  actions:`<nv-button variant="secondary" icon="refresh-cw" data-act="seoReloadTasks">Обновить</nv-button>${seoExportBtn("tasks")}`,
+  body:seoBar()+`<div id="seo-j">${!J?'<nv-skeleton count="4"></nv-skeleton>':""}</div>`,
+  after(root){
+    if(!J){seoFetch("tasks","/tasks");return}
+    const el=root.querySelector("#seo-j");if(J.error){el.innerHTML=`<nv-error-state heading="Не загрузилось" text="${esc(J.error)}"></nv-error-state>`;return}
+    const pct=J.budget>0?Math.min(100,Math.round(100*J.spent_month/J.budget)):0;
+    el.innerHTML=`<div class="grid g4" style="margin-bottom:14px">${stat("Расход за месяц, ₽",J.spent_month)}${stat("Бюджет, ₽",J.budget>0?J.budget:"без лимита")}${stat("Ждут ответа API",J.pending)}${stat("Ошибок (последние)",J.errors.length)}</div>
+      ${J.budget>0?`<nv-usage-meter label="Бюджет API на месяц" value="${pct}" max="100" caption="${esc(J.spent_month+" из "+J.budget+" ₽")}"></nv-usage-meter>`:""}
+      <nv-card heading="Съёмы" flush style="margin-top:14px"><nv-table id="seo-j-t" density="compact" empty-text="Съёмов ещё не было"></nv-table></nv-card>
+      ${J.errors.length?'<nv-card heading="Ошибки выдачи" flush style="margin-top:14px"><nv-table id="seo-j-e" density="compact"></nv-table></nv-card>':""}
+      <nv-card heading="Алерты" style="margin-top:14px">${(J.alerts||[]).map(a=>`<details><summary>${esc(a.date)}</summary><pre style="white-space:pre-wrap;font:12px/1.5 ui-monospace,monospace">${esc(a.text)}</pre></details>`).join("")||'<span class="muted">Алертов не было</span>'}</nv-card>`;
+    wireTable(root,"seo-j-t",J.tasks,[{key:"started_at",label:"Начало",render:t=>esc(new Date(t.started_at*1000).toLocaleString("ru"))},{key:"kind",label:"Тип",render:t=>t.kind==="daily"?"по расписанию":"вручную"},
+      {key:"date",label:"Дата съёма"},{key:"requests",label:"Запросов",align:"right"},{key:"cost",label:"₽",align:"right"},{key:"errors",label:"Ошибок",align:"right"},{key:"note",label:"Заметка",render:t=>`<span class="cell-s">${esc(t.note)}</span>`}]);
+    if(J.errors.length)wireTable(root,"seo-j-e",J.errors.map((e,i)=>({id:i,...e})),[{key:"date",label:"Дата"},{key:"phrase",label:"Запрос"},{key:"region",label:"Регион"},{key:"error",label:"Ошибка",render:e=>`<span class="cell-s">${esc(e.error)}</span>`}]);
+  }}
+},
+settings(){
+  const p=seoP();
+  if(!SEO.loaded)return{title:"Настройки",body:'<nv-skeleton count="3"></nv-skeleton>',after(){seoLoad().then(()=>N.refresh())}};
+  if(!p)return{title:"Настройки",body:seoEmpty()};
+  const ST=SEO.settings,ro=SEO.canEdit?"":" disabled";
+  return{title:"Настройки проекта",sub:"Сайт, регионы, глубина, источник выдачи, бюджет и уведомления",
+  actions:SEO.canEdit?'<nv-button variant="secondary" icon="plus" data-act="seoNewProject">Новый проект</nv-button><nv-button variant="danger" icon="trash-2" data-act="seoDelProject">Удалить проект</nv-button>':"",
+  body:seoBar()+`<div id="seo-st">${!ST?'<nv-skeleton count="4"></nv-skeleton>':""}</div>`,
+  after(root){
+    if(!ST){seoFetch("settings","/settings");return}
+    const el=root.querySelector("#seo-st");if(ST.error){el.innerHTML=`<nv-error-state heading="Не загрузилось" text="${esc(ST.error)}"></nv-error-state>`;return}
+    const s=ST.settings;
+    el.innerHTML=`<div class="stack">
+    <nv-card heading="Проект"><div class="grid g2" id="seo-f-proj">
+      <nv-input name="name" label="Название" value="${esc(p.name)}"${ro}></nv-input><nv-input name="domain" label="Домен" value="${esc(p.domain)}"${ro}></nv-input>
+      <nv-input name="regions" label="Регионы (коды Яндекса через запятую)" value="${esc(p.regions)}" hint="213 — Москва, 225 — Россия, 2 — Санкт-Петербург"${ro}></nv-input>
+      <nv-select name="engines" label="Поисковики" value="${esc(p.engines)}" options="yandex:Яндекс|yandex,google:Яндекс и Google (Google — через XMLRiver)"${ro}></nv-select>
+      <nv-select name="depth" label="Глубина съёма" value="${p.depth}" options="10:ТОП-10|50:ТОП-50|100:ТОП-100"${ro}></nv-select></div>
+      ${SEO.canEdit?'<div style="margin-top:10px"><nv-button icon="save" data-act="seoSaveProject">Сохранить проект</nv-button></div>':""}</nv-card>
+    <nv-card heading="Источник выдачи" subtitle="Только официальные API: HTML поисковиков не парсим (капча, бан IP и аккаунта)"><div class="grid g2" id="seo-f-api">
+      <nv-select name="provider" label="Яндекс через" value="${esc(s.provider)}" options="yandex:Yandex Search API (Yandex Cloud)|xmlriver:XMLRiver"${ro}></nv-select>
+      <nv-select name="mode" label="Режим Search API" value="${esc(s.mode)}" options="deferred:Отложенный — ${s.price_yandex_deferred} ₽ / 1000, ночью 00–06 МСК|sync:Синхронный — ${s.price_yandex_sync} ₽ / 1000, сразу"${ro}></nv-select>
+      <nv-input name="yc_folder_id" label="Yandex Cloud: ID каталога (folder_id)" value="${esc(s.yc_folder_id)}"${ro}></nv-input>
+      <nv-input name="yc_api_key" label="Yandex Cloud: API-ключ сервисного аккаунта" value="${esc(s.yc_api_key)}" hint="Роль search-api.webSearch.user; хранится зашифрованным"${ro}></nv-input>
+      <nv-input name="xmlriver_user" label="XMLRiver: user" value="${esc(s.xmlriver_user)}"${ro}></nv-input>
+      <nv-input name="xmlriver_key" label="XMLRiver: key" value="${esc(s.xmlriver_key)}"${ro}></nv-input>
+      <nv-input name="google_loc" label="Google: код локации XMLRiver" value="${esc(s.google_loc)}"${ro}></nv-input>
+      <nv-input name="price_xmlriver" label="XMLRiver: ₽ за 1000" type="number" value="${s.price_xmlriver}"${ro}></nv-input></div></nv-card>
+    <nv-card heading="Расписание и бюджет"><div class="grid g2" id="seo-f-run">
+      <nv-select name="schedule" label="Ежедневный съём" value="${s.schedule?"1":"0"}" options="1:Включён|0:Выключен"${ro}></nv-select>
+      <nv-input name="run_hour" label="Час запуска, МСК" type="number" value="${s.run_hour}" hint="Для отложенного режима — с 0 до 5"${ro}></nv-input>
+      <nv-input name="budget_rub" label="Бюджет API на месяц, ₽ (0 — без лимита)" type="number" value="${s.budget_rub}" hint="${esc("Потрачено в этом месяце: "+ST.spent_month_project+" ₽. Превышение останавливает съём")}"${ro}></nv-input>
+      <nv-input name="alert_drop" label="Алерт: падение ключа P1 на, позиций" type="number" value="${s.alert_drop}"${ro}></nv-input></div></nv-card>
+    <nv-card heading="Telegram-алерты" subtitle="Падение P1, выход из ТОП-10, смена релевантной страницы"><div class="grid g2" id="seo-f-tg">
+      <nv-input name="tg_bot_token" label="Токен бота (@BotFather)" value="${esc(s.tg_bot_token)}"${ro}></nv-input>
+      <nv-input name="tg_chat" label="Чат или канал (@username или -100…)" value="${esc(s.tg_chat)}"${ro}></nv-input></div></nv-card>
+    ${SEO.canEdit?'<div><nv-button icon="save" data-act="seoSaveSettings">Сохранить настройки</nv-button></div>':""}</div>`;
+  }}
+}
+};
+
+/* Карточка ключа: история позиций (мы и конкуренты), смена релевантной страницы, сохранённые выдачи. */
+function seoChart(card){
+  const doms=card.domains.filter(d=>(card.history[d]||[]).some(h=>h.position)).slice(0,6);
+  const dates=[...new Set(Object.values(card.history).flat().map(h=>h.date))].sort();
+  if(!dates.length)return'<span class="muted">Истории пока нет</span>';
+  const W=640,H=220,L=34,R=10,T=10,B=26,maxP=Math.max(10,...Object.values(card.history).flat().map(h=>h.position||0));
+  const x=i=>L+(dates.length===1?(W-L-R)/2:i*(W-L-R)/(dates.length-1)),y=p=>T+(p-1)*(H-T-B)/(maxP-1||1);
+  const colors=["var(--svc-d,#566b05)","#e5484d","#3e63dd","#f76b15","#8e4ec6","#12a594"];
+  let svg=`<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto" role="img" aria-label="История позиций">`;
+  [1,3,10,maxP].filter((v,i,a)=>a.indexOf(v)===i&&v<=maxP).forEach(p=>{svg+=`<line x1="${L}" x2="${W-R}" y1="${y(p)}" y2="${y(p)}" stroke="currentColor" stroke-opacity=".12"/><text x="${L-6}" y="${y(p)+4}" text-anchor="end" font-size="10" fill="currentColor" opacity=".6">${p}</text>`});
+  dates.forEach((d,i)=>{if(dates.length<=10||i%Math.ceil(dates.length/10)===0)svg+=`<text x="${x(i)}" y="${H-8}" text-anchor="middle" font-size="10" fill="currentColor" opacity=".6">${d.slice(8,10)}.${d.slice(5,7)}</text>`});
+  doms.forEach((dm,k)=>{const pts=(card.history[dm]||[]).filter(h=>h.position).map(h=>[x(dates.indexOf(h.date)),y(h.position)]);
+    if(pts.length)svg+=`<polyline fill="none" stroke="${colors[k]}" stroke-width="${k?1.5:2.5}" points="${pts.map(p=>p.join(",")).join(" ")}"/>`+pts.map(p=>`<circle cx="${p[0]}" cy="${p[1]}" r="${k?2.5:3.5}" fill="${colors[k]}"/>`).join("")});
+  svg+="</svg>";
+  return svg+`<div class="row" style="gap:12px;flex-wrap:wrap;margin-top:6px">${doms.map((d,k)=>`<span class="cell-s"><span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${colors[k]};margin-right:4px"></span>${esc(d)}</span>`).join("")}</div>`;
+}
+async function seoCard(kid){
+  const p=seoP();let card;
+  try{card=await api("/api/v1/seo/projects/"+p.id+"/keywords/"+kid+"/card",seoQ())}catch(e){toast("Карточка не открылась: "+(e.message||""),{tone:"danger"});return}
+  const k=card.keyword,ours=card.history[p.domain]||[],last=ours.length?ours[ours.length-1]:null;
+  const snaps=card.snapshots||[];
+  const snapHtml=s=>s?`<div class="cell-s" style="margin-bottom:6px">${esc(s.date)} · ${esc(s.provider)}${s.error?" · "+esc(s.error):""}</div><ol style="margin:0;padding-left:22px">${s.items.map(it=>{const me=it.domain===p.domain||it.domain.endsWith("."+p.domain),comp=card.domains.slice(1).some(d=>it.domain===d||it.domain.endsWith("."+d));
+    return `<li style="margin:3px 0${me?";font-weight:700":""}"><a href="${esc(it.url)}" target="_blank" rel="noopener">${esc(it.title||it.url)}</a> <span class="cell-s">${esc(it.domain)}</span>${me?' <nv-badge tone="success">мы</nv-badge>':comp?' <nv-badge tone="warning">конкурент</nv-badge>':""}</li>`}).join("")||'<span class="muted">пусто</span>'}</ol>`:'<span class="muted">Сохранённых выдач нет</span>';
+  overlay("drawer",{title:k.phrase,subtitle:[k.cluster,k.priority,k.freq_exact!=null?"точная частота "+k.freq_exact:""].filter(Boolean).join(" · "),size:"lg",service:"seo",
+    body:`<div class="grid g3" style="margin-bottom:12px">${stat("Позиция сейчас",last&&last.position?last.position:"—")}${stat("Целевой URL",k.target_url||"—")}${stat("Релевантная страница",last&&last.url?last.url.replace(/^https?:\/\/(www\.)?/,"").slice(0,40):"—")}</div>
+      ${card.cannibalization?`<nv-callout tone="warning" heading="Признак каннибализации">По этому запросу в разные дни ранжировались разные страницы сайта.</nv-callout>`:""}
+      ${k.target_url&&last&&last.url&&!last.url.replace(/\/$/,"").endsWith(k.target_url.replace(/\/$/,""))?`<nv-callout tone="info" heading="Ранжируется не целевая страница">Целевая: ${esc(k.target_url)}, в выдаче: ${esc(last.url)}</nv-callout>`:""}
+      <nv-card heading="История позиций" subtitle="Выше — лучше; показаны домены, которые встречались в выдаче">${seoChart(card)}</nv-card>
+      ${card.url_changes.length?`<nv-card heading="Смена релевантной страницы" style="margin-top:12px">${card.url_changes.map(c=>`<div class="cell-s">${esc(c.date)}: ${esc(c.from)} → <b>${esc(c.to)}</b></div>`).join("")}</nv-card>`:""}
+      <nv-card heading="Сохранённые выдачи" style="margin-top:12px">${snaps.length>1?`<nv-select id="seo-snap-sel" label="Дата" value="0" options="${snaps.map((s,i)=>i+":"+esc(s.date)).join("|")}"></nv-select>`:""}<div id="seo-snap">${snapHtml(snaps[0])}</div></nv-card>`,
+    mount(r){const sel=r.querySelector("#seo-snap-sel");if(sel)sel.addEventListener("nv-change",e=>{r.querySelector("#seo-snap").innerHTML=snapHtml(snaps[+e.detail.value])})}});
+}
+
+/* действия */
+N.chg.seoSet=(v,ds)=>{const key=ds.key;let val=v==="_"?"":v;if(["pid","days","vdays"].includes(key))val=+val;S.seo[key]=val;
+  if(key==="pid"){S.seo.region="";S.seo.cluster="";S.seo.domain="";S.seo.engine=""}seoReset();N.refresh()};
+N.acts.seoExport=b=>{overlay("modal",{title:"Экспорт",size:"sm",body:"<p>Формат файла:</p>",actions:[{label:"CSV",fn(){seoDownload(b.dataset.view,"csv")}},{label:"XLSX",variant:"primary",icon:"download",fn(){seoDownload(b.dataset.view,"xlsx")}}]})};
+N.acts.seoReloadTasks=()=>{SEO.tasks=null;N.refresh()};
+N.acts.seoNewProject=()=>overlay("modal",{title:"Новый SEO-проект",subtitle:"Сайт, позиции которого отслеживаем вместе с конкурентами",size:"md",
+  body:`<nv-input name="name" label="Название" placeholder="Lasso" required></nv-input><nv-input name="domain" label="Домен" placeholder="lassox.ru" required></nv-input>
+    <nv-input name="regions" label="Регионы" value="213,225" hint="213 — Москва, 225 — Россия"></nv-input>
+    <nv-select name="depth" label="Глубина" value="10" options="10:ТОП-10|50:ТОП-50|100:ТОП-100"></nv-select>
+    <nv-textarea name="competitors" label="Конкуренты" rows="3" placeholder="game-lead.ru, wlab.pro, widster.ru"></nv-textarea>`,
+  actions:[{label:"Отмена"},{label:"Создать",variant:"primary",icon:"plus",fn(r,close){const v=formVals(r);
+    if(!(v.name||"").trim()||!(v.domain||"").trim()){toast("Нужны название и домен",{tone:"warning"});return false}
+    (async()=>{try{const p=await apiPost("/api/v1/seo/projects",{name:v.name.trim(),domain:v.domain.trim(),regions:v.regions||"213,225",engines:"yandex",depth:+v.depth||10});
+      if((v.competitors||"").trim())await apiPost("/api/v1/seo/projects/"+p.id+"/competitors",{domain:v.competitors});
+      S.seo.pid=p.id;seoReset();await seoLoad(true);close();N.go("seo-keywords");toast("Проект создан — импортируйте ключи",{tone:"success"})}
+      catch(e){toast("Не создан: "+(e.message||""),{tone:"danger"})}})();return false}}]});
+N.acts.seoDelProject=()=>{const p=seoP();confirmDlg({title:"Удалить проект «"+p.name+"»?",text:"Удалятся ключи, конкуренты, история позиций и сохранённые выдачи. Отменить нельзя.",confirm:"Удалить",danger:true,service:"seo",
+  fn(){(async()=>{try{await apiDelete("/api/v1/seo/projects/"+p.id);S.seo.pid=0;seoReset();await seoLoad(true);N.refresh();toast("Проект удалён",{tone:"success"})}catch(e){toast(e.message||"Ошибка",{tone:"danger"})}})()}})};
+N.acts.seoSaveProject=async b=>{const p=seoP(),v=formVals(document.getElementById("seo-f-proj"));
+  try{b.setAttribute("loading","");await apiPut("/api/v1/seo/projects/"+p.id,{name:v.name,domain:v.domain,regions:v.regions,engines:v.engines,depth:+v.depth});await seoLoad(true);seoReset();N.refresh();toast("Проект сохранён",{tone:"success"})}
+  catch(e){toast("Не сохранено: "+(e.message||""),{tone:"danger"})}finally{b.removeAttribute("loading")}};
+N.acts.seoSaveSettings=async b=>{const p=seoP(),v={...formVals(document.getElementById("seo-f-api")),...formVals(document.getElementById("seo-f-run")),...formVals(document.getElementById("seo-f-tg"))};
+  v.schedule=v.schedule==="1";["run_hour","budget_rub","alert_drop","price_xmlriver"].forEach(k=>{if(v[k]!==undefined&&v[k]!=="")v[k]=+v[k];else delete v[k]});
+  try{b.setAttribute("loading","");await apiPut("/api/v1/seo/projects/"+p.id+"/settings",v);SEO.settings=null;N.refresh();toast("Настройки сохранены",{tone:"success"})}
+  catch(e){toast("Не сохранено: "+(e.message||""),{tone:"danger"})}finally{b.removeAttribute("loading")}};
+N.acts.seoRun=()=>{const p=seoP();overlay("modal",{title:"Снять позиции сейчас",size:"md",service:"seo",
+  body:`<p>Снимаются все активные ключи проекта (кроме попавших под минус-слова) по регионам ${esc(p.regions)}. Уже снятые сегодня — пропускаются.</p>
+    <nv-select name="mode" label="Режим" value="sync" options="sync:Синхронный — сразу, дороже (480 ₽ за 1000 у Search API)|deferred:Отложенный — дешевле (25 ₽ за 1000), только с 0 до 6 ч МСК"></nv-select>
+    <p class="cell-s">Ориентир: ${p.keywords} ${plural(p.keywords,"ключ","ключа","ключей")} × ${seoRegions(p).length} ${plural(seoRegions(p).length,"регион","региона","регионов")}. Бюджет и расход — в «Журнале».</p>`,
+  actions:[{label:"Отмена"},{label:"Запустить",variant:"primary",icon:"play",fn(r){const v=formVals(r);
+    (async()=>{try{await apiPost("/api/v1/seo/projects/"+p.id+"/run",{mode:v.mode||"sync"});toast("Съём запущен — ход и расход в «Журнале»",{tone:"success"});SEO.tasks=null}
+      catch(e){toast("Не запущен: "+(e.message||""),{tone:"danger"})}})()}}]})};
+N.acts.seoAddComp=()=>{const p=seoP();overlay("modal",{title:"Добавить конкурентов",size:"md",service:"seo",
+  body:`<nv-textarea name="domain" label="Домены" rows="4" placeholder="game-lead.ru, wlab.pro" required></nv-textarea><nv-input name="note" label="Заметка"></nv-input>`,
+  actions:[{label:"Отмена"},{label:"Добавить",variant:"primary",icon:"plus",fn(r,close){const v=formVals(r);if(!(v.domain||"").trim())return false;
+    (async()=>{try{await apiPost("/api/v1/seo/projects/"+p.id+"/competitors",{domain:v.domain,note:v.note||""});await seoLoad(true);seoReset();close();N.refresh();toast("Конкуренты добавлены; позиции пересчитаны из сохранённых выдач",{tone:"success"})}
+      catch(e){toast(e.message||"Ошибка",{tone:"danger"})}})();return false}}]})};
+N.acts.seoDelComp=async(b,ds)=>{const p=seoP();try{await apiDelete("/api/v1/seo/projects/"+p.id+"/competitors/"+ds.id);await seoLoad(true);seoReset();N.refresh()}catch(e){toast(e.message||"Ошибка",{tone:"danger"})}};
+N.acts.seoAddKw=()=>{const p=seoP();overlay("modal",{title:"Добавить ключи",size:"md",service:"seo",
+  body:`<nv-textarea name="phrases" label="Запросы — по одному на строку" rows="8" required></nv-textarea>
+    <div class="grid g2"><nv-select name="cluster" label="Кластер" value="" options="_:Без кластера|${(p.clusters||[]).map(c=>esc(c.code)+":"+esc(c.code+" · "+c.name)).join("|")}"></nv-select>
+    <nv-select name="priority" label="Приоритет" value="P2" options="P1:P1|P2:P2|P3:P3"></nv-select></div>`,
+  actions:[{label:"Отмена"},{label:"Добавить",variant:"primary",icon:"plus",fn(r,close){const v=formVals(r);if(!(v.phrases||"").trim())return false;
+    (async()=>{try{const n=await apiPost("/api/v1/seo/projects/"+p.id+"/keywords",{phrases:v.phrases,cluster:v.cluster==="_"?"":(v.cluster||""),priority:v.priority||"P2"});
+      await seoLoad(true);seoReset();close();N.refresh();toast(`Добавлено ${n.keywords}, обновлено ${n.updated}`,{tone:"success"})}catch(e){toast(e.message||"Ошибка",{tone:"danger"})}})();return false}}]})};
+N.acts.seoEditKw=(b,ds)=>{const p=seoP(),k=(SEO.kw.keywords||[]).find(x=>String(x.id)===ds.id);if(!k)return;
+  overlay("modal",{title:"Ключ",size:"md",service:"seo",
+    body:`<nv-input name="phrase" label="Запрос" value="${esc(k.phrase)}"></nv-input><div class="grid g2">
+      <nv-input name="cluster" label="Кластер" value="${esc(k.cluster)}"></nv-input><nv-select name="priority" label="Приоритет" value="${k.priority}" options="P1:P1|P2:P2|P3:P3"></nv-select></div>
+      <nv-input name="target_url" label="Целевой URL" value="${esc(k.target_url)}"></nv-input><div class="grid g3">
+      <nv-input name="freq_broad" label="Широкая" type="number" value="${k.freq_broad??""}"></nv-input><nv-input name="freq_phrase" label="«Фразовая»" type="number" value="${k.freq_phrase??""}"></nv-input><nv-input name="freq_exact" label="«!Точная»" type="number" value="${k.freq_exact??""}"></nv-input></div>
+      <nv-select name="active" label="Съём" value="${k.active?"1":"0"}" options="1:Снимать|0:Не снимать"></nv-select>`,
+    actions:[{label:"Отмена"},{label:"Сохранить",variant:"primary",icon:"save",fn(r,close){const v=formVals(r),num=x=>x===""||x==null?null:+x;
+      (async()=>{try{await apiPut("/api/v1/seo/projects/"+p.id+"/keywords/"+k.id,{phrase:v.phrase,cluster:v.cluster||"",target_url:v.target_url||"",priority:v.priority,tags:k.tags||[],
+        freq_broad:num(v.freq_broad),freq_phrase:num(v.freq_phrase),freq_exact:num(v.freq_exact),active:v.active==="1"});seoReset();close();N.refresh()}catch(e){toast(e.message||"Ошибка",{tone:"danger"})}})();return false}}]})};
+N.acts.seoDelKw=(b,ds)=>confirmDlg({title:"Удалить ключ?",text:"История позиций по нему тоже удалится.",confirm:"Удалить",danger:true,service:"seo",
+  fn(){(async()=>{try{await apiDelete("/api/v1/seo/projects/"+seoP().id+"/keywords/"+ds.id);await seoLoad(true);seoReset();N.refresh()}catch(e){toast(e.message||"Ошибка",{tone:"danger"})}})()}});
+N.acts.seoImport=()=>{const p=seoP();overlay("modal",{title:"Импорт ключей",subtitle:"CSV или XLSX: колонки «запрос», «кластер», «целевой URL», «приоритет»",size:"md",service:"seo",
+  body:`<p class="cell-s">Файл семантического ядра в формате lassox-seo-yadro.xlsx читается целиком: лист «Ключи» (запрос, кластер, частоты), «Сводка» (URL и приоритет кластеров), «Минус-слова» и, по желанию, «ТОП-10 Яндекса» как первый снимок выдачи.</p>
+    <input type="file" id="seo-imp-file" accept=".csv,.xlsx" style="margin:8px 0">
+    <nv-input name="import_serp_date" label="Дата снимка из листа «ТОП-10 Яндекса» (пусто — не импортировать)" placeholder="2026-11-30"></nv-input>`,
+  actions:[{label:"Отмена"},{label:"Импортировать",variant:"primary",icon:"upload",fn(r,close){const f=r.querySelector("#seo-imp-file").files[0],v=formVals(r);
+    if(!f){toast("Выберите файл",{tone:"warning"});return false}
+    const rd=new FileReader();rd.onload=async()=>{try{const n=await apiPost("/api/v1/seo/projects/"+p.id+"/import",{filename:f.name,data_base64:String(rd.result),import_serp_date:(v.import_serp_date||"").trim()});
+      await seoLoad(true);seoReset();close();N.refresh();toast(`Ключей: новых ${n.keywords}, обновлено ${n.updated}; кластеров ${n.clusters}, минус-слов ${n.minus}, снимков ${n.serp}`,{tone:"success",timeout:7000})}
+      catch(e){toast("Импорт не удался: "+(e.message||""),{tone:"danger"})}};rd.readAsDataURL(f);return false}}]})};
+
+N.register({id:"seo",name:"SEO",short:"SEO",tag:"Позиции и конкуренты",icon:"search",rail:"main",status:"ready",
+  desc:"Позиции сайта и конкурентов в Яндексе и Google через официальные API, видимость, ключи",
+  metric:()=>SEO.projects.length?SEO.projects.length+" "+plural(SEO.projects.length,"проект","проекта","проектов"):"",
+  nav:[{group:"SEO",items:[{id:"positions",label:"Позиции",icon:"list-ordered"},{id:"visibility",label:"Видимость",icon:"line-chart"},
+    {id:"keywords",label:"Ключи",icon:"key-round"},{id:"competitors",label:"Конкуренты",icon:"swords"},{id:"journal",label:"Журнал и расход",icon:"scroll-text"},{id:"settings",label:"Настройки",icon:"settings"}]}],
+  views:views_seo,seed:()=>({pid:0,engine:"",region:"",days:14,vdays:30,cluster:"",priority:"",domain:""})});
+
 NEON.loadNotifications();
 NEON.loadProfile();
 NEON.start();
