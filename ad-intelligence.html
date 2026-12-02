@@ -16259,6 +16259,7 @@ settings(){
     const el=root.querySelector("#seo-st");if(ST.error){el.innerHTML=`<nv-error-state heading="Не загрузилось" text="${esc(ST.error)}"></nv-error-state>`;return}
     const s=ST.settings;
     el.innerHTML=`<div class="stack">
+    <div id="seo-oauth-box"><nv-skeleton count="2"></nv-skeleton></div>
     <nv-card heading="Проект"><div class="grid g2" id="seo-f-proj">
       <nv-input name="name" label="Название" value="${esc(p.name)}"${ro}></nv-input><nv-input name="domain" label="Домен" value="${esc(p.domain)}"${ro}></nv-input>
       <nv-input name="regions" label="Регионы (коды Яндекса через запятую)" value="${esc(p.regions)}" hint="213 — Москва, 225 — Россия, 2 — Санкт-Петербург"${ro}></nv-input>
@@ -16295,6 +16296,7 @@ settings(){
       <nv-select name="report_weekday" label="День отчёта" value="${s.report_weekday}" options="0:Понедельник|1:Вторник|2:Среда|3:Четверг|4:Пятница|5:Суббота|6:Воскресенье"${ro}></nv-select>
       <nv-input name="report_hour" label="Час отправки, МСК" type="number" value="${s.report_hour}" hint="С 7 до 23"${ro}></nv-input></div></nv-card>
     ${SEO.canEdit?'<div><nv-button icon="save" data-act="seoSaveSettings">Сохранить настройки</nv-button></div>':""}</div>`;
+    seoOauthCard(root.querySelector("#seo-oauth-box"));
   }}
 }
 };
@@ -16763,6 +16765,37 @@ N.acts.seoRepNow=async b=>{const p=seoP();b.setAttribute("loading","");try{const
 N.acts.seoRepOpen=async(b,ds)=>{const p=seoP();const w=window.open("","_blank");try{const r=await netFetch(API_BASE+"/api/v1/seo/projects/"+p.id+"/reports/"+ds.id+"/html",{headers:{Authorization:"Bearer "+session.token}});
   if(!r.ok)throw new Error("HTTP "+r.status);const html=await r.text();if(w){w.document.open();w.document.write(html);w.document.close()}else{studioDownload(new Blob([html],{type:"text/html"}),"seo-report-"+ds.id+".html")}}
   catch(e){if(w)w.close();toast("Отчёт не открылся: "+(e.message||""),{tone:"danger"})}};
+
+/* SEO: подключение Яндекс ID из ЛК (2026-12-02) — токены Вебмастера и Метрики сами, без копирования */
+Object.assign(SEO,{oauth:null,oapp:null});
+const seoReset4=seoReset;seoReset=function(){seoReset4();SEO.oauth=SEO.oapp=null};
+(function(){const h=location.hash,m=h.match(/^#seo-[a-z]+&oauth=(\w+)/);if(!m)return;
+  history.replaceState(null,"",location.pathname+location.search+"#seo-settings");
+  const t={ok:["Яндекс ID подключён — забираем данные Вебмастера и Метрики","success"],denied:["Доступ в Яндексе не выдан","warning"],
+    expired:["Ссылка входа устарела — нажмите «Подключить Яндекс ID» ещё раз","warning"],error:["Яндекс не выдал токен — проверьте ClientID и секрет приложения","danger"]}[m[1]];
+  if(t)setTimeout(()=>toast(t[0],{tone:t[1],timeout:8000}),800)})();
+async function seoOauthCard(host){
+  const p=seoP();if(!p||!host)return;
+  try{[SEO.oauth,SEO.oapp]=await Promise.all([api("/api/v1/seo/projects/"+p.id+"/oauth"),api("/api/v1/seo/oauth/app")])}catch(e){host.innerHTML=`<span class="muted">${esc(e.message||"")}</span>`;return}
+  const o=SEO.oauth,a=SEO.oapp,dt=x=>x?new Date(x*1000).toLocaleDateString("ru"):"—";
+  host.innerHTML=`<nv-card heading="Яндекс ID: Вебмастер и Метрика" subtitle="Войдите в аккаунт Яндекса, где есть сайт в Вебмастере и счётчик Метрики, — токены, счётчик и цели подтянутся сами">
+    ${o.connected?`<p>${o.via_oauth?"Подключён"+(o.login?" как <b>"+esc(o.login)+"</b>":"")+" "+dt(o.connected_at)+", токен до "+dt(o.expires_at)+" (продлевается сам)":"Токен вписан вручную"}. Счётчик Метрики: ${esc(o.metrika_counter||"—")}, цели: ${esc(o.metrika_goals||"—")}.</p>`
+      :`<p class="cell-s">${o.app_ready?"Нажмите «Подключить Яндекс ID» — откроется страница Яндекса с запросом доступа.":"Сначала создатель настраивает приложение Яндекс OAuth (блок ниже)."}</p>`}
+    ${SEO.canEdit?`<div class="row" style="gap:8px">${o.app_ready?`<nv-button icon="log-in" data-act="seoOauthStart">${o.connected?"Переподключить":"Подключить Яндекс ID"}</nv-button>`:""}${o.connected?'<nv-button variant="ghost" icon="unlink" data-act="seoOauthOff">Отключить</nv-button>':""}</div>`:""}</nv-card>
+    ${a.can_edit?`<nv-card heading="Приложение Яндекс OAuth" subtitle="Одно на платформу. Создайте на oauth.yandex.ru → «Создать приложение» → «Веб-сервисы»" style="margin-top:14px">
+      <nv-copy-field label="Redirect URI — вставьте в приложение" value="${esc(a.redirect_uri)}"></nv-copy-field>
+      <p class="cell-s">Доступы: «Яндекс.Вебмастер — получение информации о сайте» (webmaster:hostinfo) и «Яндекс.Метрика — получение статистики» (metrika:read).</p>
+      <div class="grid g2" id="seo-f-oapp"><nv-input name="client_id" label="ClientID" value="${esc(a.client_id)}"></nv-input>
+      <nv-input name="client_secret" label="Client secret" value="${a.has_secret?"••••сохранён":""}" hint="Хранится зашифрованным"></nv-input></div>
+      <div style="margin-top:10px"><nv-button icon="save" data-act="seoOauthApp">Сохранить приложение</nv-button></div></nv-card>`:""}`;
+}
+N.acts.seoOauthStart=async b=>{const p=seoP();b.setAttribute("loading","");try{const r=await apiPost("/api/v1/seo/projects/"+p.id+"/oauth/start",{});location.href=r.url}
+  catch(e){b.removeAttribute("loading");toast(e.message||"Ошибка",{tone:"danger"})}};
+N.acts.seoOauthOff=()=>confirmDlg({title:"Отключить Яндекс ID?",text:"Токены Вебмастера и Метрики удалятся из проекта, данные перестанут обновляться. Собранная история останется.",confirm:"Отключить",danger:true,service:"seo",
+  fn(){(async()=>{try{await apiPost("/api/v1/seo/projects/"+seoP().id+"/oauth/disconnect",{});SEO.settings=null;N.refresh();toast("Яндекс ID отключён",{tone:"success"})}catch(e){toast(e.message||"Ошибка",{tone:"danger"})}})()}});
+N.acts.seoOauthApp=async b=>{const v=formVals(document.getElementById("seo-f-oapp"));if(!(v.client_id||"").trim()){toast("Укажите ClientID",{tone:"warning"});return}
+  b.setAttribute("loading","");try{await apiPut("/api/v1/seo/oauth/app",{client_id:v.client_id.trim(),client_secret:(v.client_secret||"").startsWith("••••")?"":(v.client_secret||"").trim()});toast("Приложение сохранено",{tone:"success"});SEO.settings=null;N.refresh()}
+  catch(e){toast(e.message||"Ошибка",{tone:"danger"})}finally{b.removeAttribute("loading")}};
 
 N.register({id:"seo",name:"SEO",short:"SEO",tag:"Позиции и конкуренты",icon:"search",rail:"main",status:"ready",
   desc:"Позиции сайта и конкурентов в Яндексе и Google через официальные API, видимость, ключи",
