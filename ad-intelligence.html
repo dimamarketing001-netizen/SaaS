@@ -16781,7 +16781,7 @@ async function seoOauthCard(host){
   host.innerHTML=`<nv-card heading="Яндекс ID: Вебмастер и Метрика" subtitle="Войдите в аккаунт Яндекса, где есть сайт в Вебмастере и счётчик Метрики, — токены, счётчик и цели подтянутся сами">
     ${o.connected?`<p>${o.via_oauth?"Подключён"+(o.login?" как <b>"+esc(o.login)+"</b>":"")+" "+dt(o.connected_at)+", токен до "+dt(o.expires_at)+" (продлевается сам)":"Токен вписан вручную"}. Счётчик Метрики: ${esc(o.metrika_counter||"—")}, цели: ${esc(o.metrika_goals||"—")}.</p>`
       :`<p class="cell-s">${o.app_ready?"Нажмите «Подключить Яндекс ID» — откроется страница Яндекса с запросом доступа.":"Сначала создатель настраивает приложение Яндекс OAuth (блок ниже)."}</p>`}
-    ${SEO.canEdit?`<div class="row" style="gap:8px">${o.app_ready?`<nv-button icon="log-in" data-act="seoOauthStart">${o.connected?"Переподключить":"Подключить Яндекс ID"}</nv-button>`:""}${o.connected?'<nv-button variant="ghost" icon="unlink" data-act="seoOauthOff">Отключить</nv-button>':""}</div>`:""}</nv-card>
+    ${SEO.canEdit?`<div class="row" style="gap:8px;flex-wrap:wrap">${o.app_ready?`<nv-button icon="external-link" data-act="seoOauthStart">${o.connected?"Переподключить":"Подключить Яндекс ID"}</nv-button>`:""}${o.app_ready&&a.mode!=="callback"?'<nv-button variant="secondary" icon="key-round" data-act="seoOauthCode">Ввести код подтверждения</nv-button>':""}${o.connected?'<nv-button variant="ghost" icon="unlink" data-act="seoOauthOff">Отключить</nv-button>':""}</div>`:""}</nv-card>
     ${a.can_edit?`<nv-card heading="Приложение Яндекс OAuth" subtitle="Одно на платформу. Создайте на oauth.yandex.ru → «Создать приложение» → «Веб-сервисы»" style="margin-top:14px">
       <p class="cell-s">Доступы: «Яндекс.Вебмастер — получение информации о сайте» (webmaster:hostinfo) и «Яндекс.Метрика — получение статистики» (metrika:read).</p>
       <div class="grid g2" id="seo-f-oapp"><nv-input name="client_id" label="ClientID" value="${esc(a.client_id)}"></nv-input>
@@ -16791,17 +16791,25 @@ async function seoOauthCard(host){
       <nv-copy-field label="" value="${esc(a.redirect_uri)}"></nv-copy-field>
       <div style="margin-top:10px"><nv-button icon="save" data-act="seoOauthApp">Сохранить приложение</nv-button></div></nv-card>`:""}`;
 }
-N.acts.seoOauthStart=async b=>{const p=seoP();b.setAttribute("loading","");let r;
-  try{r=await apiPost("/api/v1/seo/projects/"+p.id+"/oauth/start",{})}catch(e){b.removeAttribute("loading");toast(e.message||"Ошибка",{tone:"danger"});return}
-  if(r.mode!=="code"){location.href=r.url;return}
-  b.removeAttribute("loading");window.open(r.url,"_blank","noopener");
-  overlay("modal",{title:"Код подтверждения Яндекса",subtitle:"Во вкладке Яндекса войдите в нужный аккаунт и нажмите «Разрешить» — Яндекс покажет код",size:"sm",service:"seo",
-    body:`<nv-input name="code" label="Код подтверждения" placeholder="7 цифр" required></nv-input><p class="cell-s">Вкладка не открылась? <a href="${esc(r.url)}" target="_blank" rel="noopener">Открыть страницу Яндекса</a>. Код действует 10 минут.</p>`,
+N.acts.seoOauthStart=async b=>{const p=seoP();
+  // вкладку открываем сразу по клику (иначе браузер считает её всплывающим окном и блокирует), адрес — после ответа сервера
+  const codeMode=!(SEO.oapp&&SEO.oapp.mode==="callback");const w=codeMode?window.open("","_blank"):null;
+  if(w){try{w.document.write("<p style='font:16px sans-serif;padding:24px'>Открываем страницу Яндекса…</p>")}catch(e){}}
+  b.setAttribute("loading","");let r;
+  try{r=await apiPost("/api/v1/seo/projects/"+p.id+"/oauth/start",{})}catch(e){b.removeAttribute("loading");if(w)w.close();toast(e.message||"Ошибка",{tone:"danger"});return}
+  b.removeAttribute("loading");
+  if(r.mode!=="code"){if(w)w.close();location.href=r.url;return}
+  if(w){try{w.location.href=r.url}catch(e){}}
+  seoCodeDlg(r.url,!w)};
+N.acts.seoOauthCode=()=>seoCodeDlg("",false);
+function seoCodeDlg(url,blocked){const p=seoP();
+  overlay("modal",{title:"Код подтверждения Яндекса",subtitle:"Во вкладке Яндекса войдите в нужный аккаунт и нажмите «Разрешить» — Яндекс покажет код. Вставьте его сюда",size:"sm",service:"seo",
+    body:`<nv-input name="code" label="Код подтверждения" placeholder="7 цифр" required></nv-input>${url?`<p class="cell-s">${blocked?"<b>Браузер не открыл вкладку</b> — ":"Вкладка не открылась? "}<a href="${esc(url)}" target="_blank" rel="noopener">Открыть страницу Яндекса</a>. Код действует 10 минут.</p>`:`<p class="cell-s">Код действует 10 минут. Если он истёк — нажмите «Подключить Яндекс ID» ещё раз.</p>`}`,
     actions:[{label:"Отмена"},{label:"Подключить",variant:"primary",icon:"log-in",fn(root,close){const v=formVals(root),code=(v.code||"").replace(/\s+/g,"");
       if(code.length<4){toast("Вставьте код со страницы Яндекса",{tone:"warning"});return false}
       (async()=>{try{const x=await apiPost("/api/v1/seo/projects/"+p.id+"/oauth/code",{code});close();SEO.settings=null;N.refresh();
         toast("Яндекс ID подключён"+(x.login?" как "+x.login:"")+" — забираем данные Вебмастера и Метрики",{tone:"success",timeout:8000})}
-        catch(e){toast("Не подключено: "+(e.message||""),{tone:"danger",timeout:8000})}})();return false}}]})};
+        catch(e){toast("Не подключено: "+(e.message||""),{tone:"danger",timeout:8000})}})();return false}}]})}
 N.acts.seoOauthOff=()=>confirmDlg({title:"Отключить Яндекс ID?",text:"Токены Вебмастера и Метрики удалятся из проекта, данные перестанут обновляться. Собранная история останется.",confirm:"Отключить",danger:true,service:"seo",
   fn(){(async()=>{try{await apiPost("/api/v1/seo/projects/"+seoP().id+"/oauth/disconnect",{});SEO.settings=null;N.refresh();toast("Яндекс ID отключён",{tone:"success"})}catch(e){toast(e.message||"Ошибка",{tone:"danger"})}})()}});
 N.acts.seoOauthApp=async b=>{const v=formVals(document.getElementById("seo-f-oapp"));if(!(v.client_id||"").trim()){toast("Укажите ClientID",{tone:"warning"});return}
