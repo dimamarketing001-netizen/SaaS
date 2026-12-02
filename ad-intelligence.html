@@ -16265,6 +16265,7 @@ settings(){
     const el=root.querySelector("#seo-st");if(ST.error){el.innerHTML=`<nv-error-state heading="Не загрузилось" text="${esc(ST.error)}"></nv-error-state>`;return}
     const s=ST.settings;
     el.innerHTML=`<div class="stack">
+    <div id="seo-oauth-box"><nv-skeleton count="2"></nv-skeleton></div>
     <nv-card heading="Проект"><div class="grid g2" id="seo-f-proj">
       <nv-input name="name" label="Название" value="${esc(p.name)}"${ro}></nv-input><nv-input name="domain" label="Домен" value="${esc(p.domain)}"${ro}></nv-input>
       <nv-input name="regions" label="Регионы (коды Яндекса через запятую)" value="${esc(p.regions)}" hint="213 — Москва, 225 — Россия, 2 — Санкт-Петербург"${ro}></nv-input>
@@ -16293,7 +16294,15 @@ settings(){
       <nv-input name="brand_terms" label="Бренд для анкоров (через запятую)" value="${esc(s.brand_terms)}" placeholder="лассо, lasso" hint="Домен и название проекта учитываются сами"${ro}></nv-input>
       <nv-select name="links_daily" label="Ежедневно: Вебмастер и проверка размещений" value="${s.links_daily?"1":"0"}" options="1:Включено|0:Выключено"${ro}></nv-select>
       <nv-select name="links_idx_check" label="Проверять индексацию доноров (Search API url:)" value="${s.links_idx_check?"1":"0"}" options="0:Нет|1:Да — 0,48 ₽ за проверку (синхронный запрос)"${ro}></nv-select></div></nv-card>
+    <nv-card heading="Отчёты и Метрика" subtitle="Метрика: OAuth-токен с доступом metrika:read (то же приложение oauth.yandex.ru, добавьте доступ «Яндекс Метрика: получение статистики»)"><div class="grid g2" id="seo-f-rep">
+      <nv-input name="metrika_token" label="OAuth-токен Метрики" value="${esc(s.metrika_token)}" hint="Хранится зашифрованным"${ro}></nv-input>
+      <nv-input name="metrika_counter" label="Номер счётчика" value="${esc(s.metrika_counter)}"${ro}></nv-input>
+      <nv-input name="metrika_goals" label="ID целей через запятую (до 9)" value="${esc(s.metrika_goals)}"${ro}></nv-input>
+      <nv-select name="report_enabled" label="Недельный отчёт" value="${s.report_enabled?"1":"0"}" options="1:Включён|0:Выключен"${ro}></nv-select>
+      <nv-select name="report_weekday" label="День отчёта" value="${s.report_weekday}" options="0:Понедельник|1:Вторник|2:Среда|3:Четверг|4:Пятница|5:Суббота|6:Воскресенье"${ro}></nv-select>
+      <nv-input name="report_hour" label="Час отправки, МСК" type="number" value="${s.report_hour}" hint="С 7 до 23"${ro}></nv-input></div></nv-card>
     ${SEO.canEdit?'<div><nv-button icon="save" data-act="seoSaveSettings">Сохранить настройки</nv-button></div>':""}</div>`;
+    seoOauthCard(root.querySelector("#seo-oauth-box"));
   }}
 }
 };
@@ -16352,7 +16361,8 @@ N.acts.seoDelProject=()=>{const p=seoP();confirmDlg({title:"Удалить пр�
 N.acts.seoSaveProject=async b=>{const p=seoP(),v=formVals(document.getElementById("seo-f-proj"));
   try{b.setAttribute("loading","");await apiPut("/api/v1/seo/projects/"+p.id,{name:v.name,domain:v.domain,regions:v.regions,engines:v.engines,depth:+v.depth});await seoLoad(true);seoReset();N.refresh();toast("Проект сохранён",{tone:"success"})}
   catch(e){toast("Не сохранено: "+(e.message||""),{tone:"danger"})}finally{b.removeAttribute("loading")}};
-N.acts.seoSaveSettings=async b=>{const p=seoP(),v={...formVals(document.getElementById("seo-f-api")),...formVals(document.getElementById("seo-f-run")),...formVals(document.getElementById("seo-f-tg")),...formVals(document.getElementById("seo-f-links"))};
+N.acts.seoSaveSettings=async b=>{const p=seoP(),v={...formVals(document.getElementById("seo-f-api")),...formVals(document.getElementById("seo-f-run")),...formVals(document.getElementById("seo-f-tg")),...formVals(document.getElementById("seo-f-links")),...formVals(document.getElementById("seo-f-rep"))};
+  v.report_enabled=v.report_enabled==="1";["report_weekday","report_hour"].forEach(k=>{if(v[k]!==undefined&&v[k]!=="")v[k]=+v[k];else delete v[k]});
   v.schedule=v.schedule==="1";v.links_daily=v.links_daily==="1";v.links_idx_check=v.links_idx_check==="1";["run_hour","budget_rub","alert_drop","price_xmlriver"].forEach(k=>{if(v[k]!==undefined&&v[k]!=="")v[k]=+v[k];else delete v[k]});
   try{b.setAttribute("loading","");await apiPut("/api/v1/seo/projects/"+p.id+"/settings",v);SEO.settings=null;N.refresh();toast("Настройки сохранены",{tone:"success"})}
   catch(e){toast("Не сохранено: "+(e.message||""),{tone:"danger"})}finally{b.removeAttribute("loading")}};
@@ -16667,13 +16677,159 @@ N.acts.seoPlCheck=()=>seoBg("/links/placements/check",{},"Проверка ра�
 N.acts.seoPlDel=(b,ds)=>confirmDlg({title:"Удалить размещение?",text:"Следить за этой ссылкой перестанем.",confirm:"Удалить",danger:true,service:"seo",
   fn(){(async()=>{try{await apiDelete("/api/v1/seo/projects/"+seoP().id+"/links/placements/"+ds.id);SEO.lpl=null;N.refresh()}catch(e){toast(e.message||"Ошибка",{tone:"danger"})}})()}});
 
+/* SEO, этап 4 (2026-12-02): сводка проекта, Метрика (фразы → кластеры → цели), недельные отчёты */
+Object.assign(SEO,{dash:null,met:null,reps:null});
+const seoReset3=seoReset;seoReset=function(){seoReset3();SEO.dash=SEO.met=SEO.reps=null};
+const seoNum=x=>x==null?"—":Number(x).toLocaleString("ru");
+Object.assign(views_seo,{
+dashboard(){
+  const p=seoP();
+  if(!SEO.loaded)return{title:"Сводка",body:'<nv-skeleton count="4"></nv-skeleton>',after(){seoLoad().then(()=>N.refresh())}};
+  if(!p)return{title:"Сводка",sub:"Позиции, видимость, трафик, ссылки и расход по проекту",body:seoEmpty()};
+  const D=SEO.dash;
+  return{title:"Сводка",sub:p.name+" · "+p.domain,
+  actions:SEO.canEdit?'<nv-button variant="secondary" icon="refresh-cw" data-act="seoRepSync">Обновить Вебмастер и Метрику</nv-button>':"",
+  body:seoBar()+`<div id="seo-dash">${!D?'<nv-skeleton count="6"></nv-skeleton>':""}</div>`,
+  after(root){
+    if(!D){seoFetch("dash","/dashboard",{region:seoQ().region});return}
+    const el=root.querySelector("#seo-dash");if(D.error){el.innerHTML=`<nv-error-state heading="Не загрузилось" text="${esc(D.error)}"></nv-error-state>`;return}
+    const o=(D.visibility.ours||{}),pts=o.points||[],last=pts[pts.length-1]||{},first=pts[0]||{};
+    const W=D.webmaster,ws=W.weeks||[],lw=ws[ws.length-1],pw=ws[ws.length-2],sum=W.summary,L=D.links,S2=D.spend;
+    const delta=(a,b)=>b==null||a==null?"":` (${a>=b?"+":""}${Math.round((a-b)*100)/100})`;
+    el.innerHTML=`<div class="grid g4" style="margin-bottom:14px">${stat("Видимость, %",(last.weighted??"—")+delta(last.weighted,first.weighted))}${stat("В ТОП-10, %",last.top10??"—")}
+      ${stat("Показы / клики за неделю",lw?seoNum(lw.shows)+" / "+seoNum(lw.clicks):"—")}${stat("Расход API, ₽",S2.month+" из "+(S2.budget||"∞"))}</div>
+      ${W.has_token?"":`<nv-callout tone="info" heading="Трафик и ИКС — из Яндекс Вебмастера">Добавьте OAuth-токен Вебмастера в Настройки → «Ссылки» — появятся показы, клики, ИКС и страницы в поиске.</nv-callout>`}
+      <div class="grid g2" style="margin-top:14px">
+        <nv-card heading="Видимость по дням" subtitle="Мы и пять лидеров, %"><nv-chart id="seo-d-vis" label="Видимость, %"></nv-chart></nv-card>
+        <nv-card heading="Показы и клики из Вебмастера" subtitle="По популярным запросам (ТОП-3000), по неделям">${ws.length?'<nv-chart id="seo-d-wm" type="bar" label="Показы"></nv-chart>':'<span class="muted">Нет данных</span>'}</nv-card></div>
+      <div class="grid g4" style="margin:14px 0">${stat("ИКС",sum?sum.sqi:"—")}${stat("Страниц в поиске",sum?seoNum(sum.searchable):"—")}${stat("Исключено страниц",sum?seoNum(sum.excluded):"—")}
+        ${stat("Проблемы сайта",sum?Object.entries(JSON.parse(sum.problems||"{}")).map(([k,v])=>({FATAL:"фатальные",CRITICAL:"критичные",POSSIBLE_PROBLEM:"возможные",RECOMMENDATION:"рекомендации"}[k]||k)+" "+v).join(", ")||"нет":"—")}</div>
+      <div class="grid g2">
+        <nv-card heading="Ключи P1 по кластерам" subtitle="Средняя позиция и доля в ТОП-10 на последнюю дату (в скобках — предыдущая)" flush><nv-table id="seo-d-cl" density="compact" empty-text="Нет снимков выдачи по ключам P1"></nv-table></nv-card>
+        <nv-card heading="Ссылки" subtitle="За 30 дней"><div class="grid g2">${stat("Ссылок на нас",L.total)}${stat("Новых",L.new_30d)}${stat("Потеряно",L.lost)}${stat("Размещения: живых / потеряно",L.placements_live+" / "+L.placements_lost)}</div></nv-card></div>
+      ${D.metrika.clusters.length?`<nv-card heading="Метрика: кластеры, которые приносят цели" subtitle="${esc(D.metrika.period.join(" — "))}" flush style="margin-top:14px"><nv-table id="seo-d-mt" density="compact"></nv-table></nv-card>`:""}
+      ${W.top_queries.length?'<nv-card heading="Запросы из Вебмастера" subtitle="ТОП-20 по показам за неделю" flush style="margin-top:14px"><nv-table id="seo-d-q" density="compact"></nv-table></nv-card>':""}`;
+    const sh=d=>d.slice(8,10)+"."+d.slice(5,7);
+    const ch=root.querySelector("#seo-d-vis");if(ch&&D.dates.length)ch.data={labels:D.dates.map(sh),series:[...(o.points?[{name:D.domain,values:o.points.map(x=>x.weighted)}]:[]),...D.visibility.competitors.map(s=>({name:s.domain,values:s.points.map(x=>x.weighted)}))]};
+    const cw=root.querySelector("#seo-d-wm");if(cw)cw.data={labels:ws.map(w=>sh(w.date_from)+"–"+sh(w.date_to)),series:[{name:"Показы",values:ws.map(w=>w.shows||0)},{name:"Клики",values:ws.map(w=>w.clicks||0)}]};
+    wireTable(root,"seo-d-cl",D.clusters_p1.map(x=>({id:x.cluster,...x})),[{key:"cluster",label:"Кластер",render:x=>`<b>${esc(x.cluster)}</b> <span class="cell-s">${esc(x.name)}</span>`},
+      {key:"keywords",label:"Ключей",align:"right"},{key:"avg_pos",label:"Ср. позиция",align:"right",render:x=>(x.avg_pos??"—")+(x.avg_pos_prev!=null?` <span class="cell-s">(${x.avg_pos_prev})</span>`:"")},
+      {key:"top10",label:"ТОП-10",align:"right",render:x=>x.top10+" %"+(x.top10_prev!=null?` <span class="cell-s">(${x.top10_prev} %)</span>`:"")}]);
+    if(D.metrika.clusters.length)wireTable(root,"seo-d-mt",D.metrika.clusters.map(x=>({id:x.cluster,...x})),[{key:"cluster",label:"Кластер",render:x=>`<b>${esc(x.cluster)}</b> <span class="cell-s">${esc(x.name)}</span>`},{key:"visits",label:"Визитов",align:"right"},{key:"conversions",label:"Целей",align:"right"}]);
+    if(W.top_queries.length)wireTable(root,"seo-d-q",W.top_queries.map((q,i)=>({id:i,...q})),[{key:"query",label:"Запрос"},{key:"shows",label:"Показы",align:"right",render:q=>seoNum(q.shows)},{key:"clicks",label:"Клики",align:"right",render:q=>seoNum(q.clicks)},{key:"avg_show_pos",label:"Ср. позиция",align:"right",render:q=>q.avg_show_pos!=null?Number(q.avg_show_pos).toFixed(1):"—"}]);
+  }}
+},
+metrika(){
+  const p=seoP();
+  if(!SEO.loaded)return{title:"Метрика",body:'<nv-skeleton count="4"></nv-skeleton>',after(){seoLoad().then(()=>N.refresh())}};
+  if(!p)return{title:"Метрика",body:seoEmpty()};
+  const M=SEO.met;
+  return{title:"Метрика: поисковые фразы → кластеры → цели",sub:"Визиты из поисковых систем за 28 дней, фраза привязывается к кластеру ядра",
+  actions:SEO.canEdit?'<nv-button variant="secondary" icon="refresh-cw" data-act="seoRepSync">Обновить</nv-button>':"",
+  body:seoBar()+`<div id="seo-mt">${!M?'<nv-skeleton count="5"></nv-skeleton>':""}</div>`,
+  after(root){
+    if(!M){seoFetch("met","/metrika");return}
+    const el=root.querySelector("#seo-mt");if(M.error){el.innerHTML=`<nv-error-state heading="Не загрузилось" text="${esc(M.error)}"></nv-error-state>`;return}
+    if(!M.period){el.innerHTML=`<nv-card><nv-empty icon="target" heading="Данных Метрики пока нет" text="Добавьте OAuth-токен Метрики (metrika:read) в Настройки → «Отчёты». Счётчик и цели уже указаны."></nv-empty></nv-card>`;return}
+    const tv=M.clusters.reduce((a,x)=>a+x.visits,0)+M.no_phrase_visits;
+    el.innerHTML=`<div class="grid g4" style="margin-bottom:14px">${stat("Визитов из поиска",seoNum(tv))}${stat("С известной фразой",seoNum(tv-M.no_phrase_visits))}${stat("Фраза скрыта",seoNum(M.no_phrase_visits))}${stat("Кластеров с визитами",M.clusters.filter(x=>x.cluster!=="—").length)}</div>
+      <nv-callout tone="info" heading="Почему фраз мало">Поисковые системы передают фразу не для всех визитов, а Метрика скрывает её, если по ней меньше 10 посетителей. Поэтому большая часть поискового трафика — «фраза скрыта».</nv-callout>
+      <nv-card heading="Кластеры" subtitle="${esc(M.period.join(" — "))}" flush style="margin-top:14px"><nv-table id="seo-mt-c" density="compact"></nv-table></nv-card>
+      <nv-card heading="Фразы" flush style="margin-top:14px"><nv-table id="seo-mt-p" density="compact" page-size="50"></nv-table></nv-card>`;
+    const goalCols=[...new Set(M.clusters.flatMap(x=>Object.keys(x.goals)))];
+    wireTable(root,"seo-mt-c",M.clusters.map(x=>({id:x.cluster,...x})),[{key:"cluster",label:"Кластер",render:x=>`<b>${esc(x.cluster)}</b> <span class="cell-s">${esc(x.name)}</span>`},
+      {key:"phrases",label:"Фраз",align:"right"},{key:"visits",label:"Визитов",align:"right",sort:true},{key:"conversions",label:"Целей всего",align:"right",sort:true},
+      ...goalCols.map(g=>({key:"g"+g,label:"Цель "+g,align:"right",render:x=>x.goals[g]||0}))]);
+    wireTable(root,"seo-mt-p",M.phrases.map((x,i)=>({id:i,...x})),[{key:"phrase",label:"Фраза"},{key:"cluster",label:"Кластер"},{key:"visits",label:"Визитов",align:"right",sort:true},
+      {key:"goals",label:"Цели",render:x=>Object.entries(x.goals).filter(([,v])=>v).map(([k,v])=>`<nv-chip>${esc(k)} · ${v}</nv-chip>`).join(" ")||'<span class="muted">—</span>'}]);
+  }}
+},
+reports(){
+  const p=seoP();
+  if(!SEO.loaded)return{title:"Отчёты",body:'<nv-skeleton count="3"></nv-skeleton>',after(){seoLoad().then(()=>N.refresh())}};
+  if(!p)return{title:"Отчёты",body:seoEmpty()};
+  const R=SEO.reps;
+  return{title:"Недельные отчёты",sub:"Сводка за неделю: видимость, рост и падение ключей, P1 по кластерам, Вебмастер, ссылки, Метрика, расход. Уходит в Telegram и в уведомления ЛК",
+  actions:SEO.canEdit?'<nv-button icon="file-text" data-act="seoRepNow">Сформировать сейчас</nv-button>':"",
+  body:seoBar()+`<div id="seo-rp">${!R?'<nv-skeleton count="3"></nv-skeleton>':""}</div>`,
+  after(root){
+    if(!R){seoFetch("reps","/reports");return}
+    const el=root.querySelector("#seo-rp");if(R.error){el.innerHTML=`<nv-error-state heading="Не загрузилось" text="${esc(R.error)}"></nv-error-state>`;return}
+    const items=R.items||[];
+    el.innerHTML=items.length?items.map(r=>`<nv-card heading="Неделя ${esc(r.week)}" subtitle="${esc(new Date(r.created_at*1000).toLocaleString("ru"))}${r.sent?" · отправлено: "+esc(r.sent):""}" style="margin-bottom:12px">
+      <pre style="white-space:pre-wrap;font-family:inherit;font-size:13px;line-height:1.5;margin:0">${esc(r.text)}</pre>
+      <div style="margin-top:10px"><nv-button size="sm" variant="secondary" icon="printer" data-act="seoRepOpen" data-id="${r.id}">Открыть для печати / PDF</nv-button></div></nv-card>`).join("")
+      :`<nv-card><nv-empty icon="file-text" heading="Отчётов пока нет" text="Отчёт формируется сам в день и час из Настроек (по умолчанию — понедельник, 9:00 МСК) или по кнопке.">${SEO.canEdit?'<nv-button icon="file-text" data-act="seoRepNow">Сформировать сейчас</nv-button>':""}</nv-empty></nv-card>`;
+  }}
+}
+});
+N.acts.seoRepSync=async b=>{const p=seoP();b.setAttribute("loading","");try{const r=await apiPost("/api/v1/seo/projects/"+p.id+"/reports/sync",{});
+  const msg=Object.entries(r).map(([k,v])=>(k==="webmaster"?"Вебмастер":"Метрика")+": "+(v.ok?"ок":v.error)).join("; ");toast(msg,{tone:Object.values(r).every(v=>v.ok)?"success":"warning",timeout:8000});SEO.dash=SEO.met=null;N.refresh()}
+  catch(e){toast(e.message||"Ошибка",{tone:"danger"})}finally{b.removeAttribute("loading")}};
+N.acts.seoRepNow=async b=>{const p=seoP();b.setAttribute("loading","");try{const r=await apiPost("/api/v1/seo/projects/"+p.id+"/reports",{});toast("Отчёт сформирован"+(r.sent&&r.sent.length?" и отправлен: "+r.sent.join(", "):""),{tone:"success"});SEO.reps=null;N.refresh()}
+  catch(e){toast(e.message||"Ошибка",{tone:"danger"})}finally{b.removeAttribute("loading")}};
+N.acts.seoRepOpen=async(b,ds)=>{const p=seoP();const w=window.open("","_blank");try{const r=await netFetch(API_BASE+"/api/v1/seo/projects/"+p.id+"/reports/"+ds.id+"/html",{headers:{Authorization:"Bearer "+session.token}});
+  if(!r.ok)throw new Error("HTTP "+r.status);const html=await r.text();if(w){w.document.open();w.document.write(html);w.document.close()}else{studioDownload(new Blob([html],{type:"text/html"}),"seo-report-"+ds.id+".html")}}
+  catch(e){if(w)w.close();toast("Отчёт не открылся: "+(e.message||""),{tone:"danger"})}};
+
+/* SEO: подключение Яндекс ID из ЛК (2026-12-02) — токены Вебмастера и Метрики сами, без копирования */
+Object.assign(SEO,{oauth:null,oapp:null});
+const seoReset4=seoReset;seoReset=function(){seoReset4();SEO.oauth=SEO.oapp=null};
+(function(){const h=location.hash,m=h.match(/^#seo-[a-z]+&oauth=(\w+)/);if(!m)return;
+  history.replaceState(null,"",location.pathname+location.search+"#seo-settings");
+  const t={ok:["Яндекс ID подключён — забираем данные Вебмастера и Метрики","success"],denied:["Доступ в Яндексе не выдан","warning"],
+    expired:["Ссылка входа устарела — нажмите «Подключить Яндекс ID» ещё раз","warning"],error:["Яндекс не выдал токен — проверьте ClientID и секрет приложения","danger"]}[m[1]];
+  if(t)setTimeout(()=>toast(t[0],{tone:t[1],timeout:8000}),800)})();
+async function seoOauthCard(host){
+  const p=seoP();if(!p||!host)return;
+  try{[SEO.oauth,SEO.oapp]=await Promise.all([api("/api/v1/seo/projects/"+p.id+"/oauth"),api("/api/v1/seo/oauth/app")])}catch(e){host.innerHTML=`<span class="muted">${esc(e.message||"")}</span>`;return}
+  const o=SEO.oauth,a=SEO.oapp,dt=x=>x?new Date(x*1000).toLocaleDateString("ru"):"—";
+  host.innerHTML=`<nv-card heading="Яндекс ID: Вебмастер и Метрика" subtitle="Войдите в аккаунт Яндекса, где есть сайт в Вебмастере и счётчик Метрики, — токены, счётчик и цели подтянутся сами">
+    ${o.connected?`<p>${o.via_oauth?"Подключён"+(o.login?" как <b>"+esc(o.login)+"</b>":"")+" "+dt(o.connected_at)+", токен до "+dt(o.expires_at)+" (продлевается сам)":"Токен вписан вручную"}. Счётчик Метрики: ${esc(o.metrika_counter||"—")}, цели: ${esc(o.metrika_goals||"—")}.</p>`
+      :`<p class="cell-s">${o.app_ready?"Нажмите «Подключить Яндекс ID» — откроется страница Яндекса с запросом доступа.":"Сначала создатель настраивает приложение Яндекс OAuth (блок ниже)."}</p>`}
+    ${SEO.canEdit?`<div class="row" style="gap:8px;flex-wrap:wrap">${o.app_ready?`<nv-button icon="external-link" data-act="seoOauthStart">${o.connected?"Переподключить":"Подключить Яндекс ID"}</nv-button>`:""}${o.app_ready&&a.mode!=="callback"?'<nv-button variant="secondary" icon="key-round" data-act="seoOauthCode">Ввести код подтверждения</nv-button>':""}${o.connected?'<nv-button variant="ghost" icon="unlink" data-act="seoOauthOff">Отключить</nv-button>':""}</div>`:""}</nv-card>
+    ${a.can_edit?`<nv-card heading="Приложение Яндекс OAuth" subtitle="Одно на платформу. Создайте на oauth.yandex.ru → «Создать приложение» → «Веб-сервисы»" style="margin-top:14px">
+      <p class="cell-s">Доступы: «Яндекс.Вебмастер — получение информации о сайте» (webmaster:hostinfo) и «Яндекс.Метрика — получение статистики» (metrika:read).</p>
+      <div class="grid g2" id="seo-f-oapp"><nv-input name="client_id" label="ClientID" value="${esc(a.client_id)}"></nv-input>
+      <nv-input name="client_secret" label="Client secret" value="${a.has_secret?"••••сохранён":""}" hint="Хранится зашифрованным"></nv-input>
+      <nv-select name="mode" label="Способ подключения" value="${esc(a.mode||"code")}" options="code:Код подтверждения (Redirect URI — verification_code Яндекса)|callback:Возврат в ЛК — Redirect URI на наш адрес"></nv-select></div>
+      <div class="cell-s" style="margin-top:6px">${a.mode==="callback"?"":"Сейчас — код подтверждения: Яндекс покажет код, его нужно вставить в окно ЛК. Для возврата в ЛК без кода — "}Redirect URI для возврата в ЛК:</div>
+      <nv-copy-field label="" value="${esc(a.redirect_uri)}"></nv-copy-field>
+      <div style="margin-top:10px"><nv-button icon="save" data-act="seoOauthApp">Сохранить приложение</nv-button></div></nv-card>`:""}`;
+}
+N.acts.seoOauthStart=async b=>{const p=seoP();
+  // вкладку открываем сразу по клику (иначе браузер считает её всплывающим окном и блокирует), адрес — после ответа сервера
+  const codeMode=!(SEO.oapp&&SEO.oapp.mode==="callback");const w=codeMode?window.open("","_blank"):null;
+  if(w){try{w.document.write("<p style='font:16px sans-serif;padding:24px'>Открываем страницу Яндекса…</p>")}catch(e){}}
+  b.setAttribute("loading","");let r;
+  try{r=await apiPost("/api/v1/seo/projects/"+p.id+"/oauth/start",{})}catch(e){b.removeAttribute("loading");if(w)w.close();toast(e.message||"Ошибка",{tone:"danger"});return}
+  b.removeAttribute("loading");
+  if(r.mode!=="code"){if(w)w.close();location.href=r.url;return}
+  if(w){try{w.location.href=r.url}catch(e){}}
+  seoCodeDlg(r.url,!w)};
+N.acts.seoOauthCode=()=>seoCodeDlg("",false);
+function seoCodeDlg(url,blocked){const p=seoP();
+  overlay("modal",{title:"Код подтверждения Яндекса",subtitle:"Во вкладке Яндекса войдите в нужный аккаунт и нажмите «Разрешить» — Яндекс покажет код. Вставьте его сюда",size:"sm",service:"seo",
+    body:`<nv-input name="code" label="Код подтверждения" placeholder="7 цифр" required></nv-input>${url?`<p class="cell-s">${blocked?"<b>Браузер не открыл вкладку</b> — ":"Вкладка не открылась? "}<a href="${esc(url)}" target="_blank" rel="noopener">Открыть страницу Яндекса</a>. Код действует 10 минут.</p>`:`<p class="cell-s">Код действует 10 минут. Если он истёк — нажмите «Подключить Яндекс ID» ещё раз.</p>`}`,
+    actions:[{label:"Отмена"},{label:"Подключить",variant:"primary",icon:"log-in",fn(root,close){const v=formVals(root),code=(v.code||"").replace(/\s+/g,"");
+      if(code.length<4){toast("Вставьте код со страницы Яндекса",{tone:"warning"});return false}
+      (async()=>{try{const x=await apiPost("/api/v1/seo/projects/"+p.id+"/oauth/code",{code});close();SEO.settings=null;N.refresh();
+        toast("Яндекс ID подключён"+(x.login?" как "+x.login:"")+" — забираем данные Вебмастера и Метрики",{tone:"success",timeout:8000})}
+        catch(e){toast("Не подключено: "+(e.message||""),{tone:"danger",timeout:8000})}})();return false}}]})}
+N.acts.seoOauthOff=()=>confirmDlg({title:"Отключить Яндекс ID?",text:"Токены Вебмастера и Метрики удалятся из проекта, данные перестанут обновляться. Собранная история останется.",confirm:"Отключить",danger:true,service:"seo",
+  fn(){(async()=>{try{await apiPost("/api/v1/seo/projects/"+seoP().id+"/oauth/disconnect",{});SEO.settings=null;N.refresh();toast("Яндекс ID отключён",{tone:"success"})}catch(e){toast(e.message||"Ошибка",{tone:"danger"})}})()}});
+N.acts.seoOauthApp=async b=>{const v=formVals(document.getElementById("seo-f-oapp"));if(!(v.client_id||"").trim()){toast("Укажите ClientID",{tone:"warning"});return}
+  b.setAttribute("loading","");try{await apiPut("/api/v1/seo/oauth/app",{client_id:v.client_id.trim(),client_secret:(v.client_secret||"").startsWith("••••")?"":(v.client_secret||"").trim(),mode:v.mode||"code"});toast("Приложение сохранено",{tone:"success"});SEO.settings=null;N.refresh()}
+  catch(e){toast(e.message||"Ошибка",{tone:"danger"})}finally{b.removeAttribute("loading")}};
+
 N.register({id:"seo",name:"SEO",short:"SEO",tag:"Позиции и конкуренты",icon:"search",rail:"main",status:"ready",
   desc:"Позиции сайта и конкурентов в Яндексе и Google через официальные API, видимость, ключи",
   metric:()=>SEO.projects.length?SEO.projects.length+" "+plural(SEO.projects.length,"проект","проекта","проектов"):"",
-  nav:[{group:"SEO",items:[{id:"positions",label:"Позиции",icon:"list-ordered"},{id:"visibility",label:"Видимость",icon:"line-chart"},
+  nav:[{group:"SEO",items:[{id:"dashboard",label:"Сводка",icon:"layout-dashboard"},{id:"positions",label:"Позиции",icon:"list-ordered"},{id:"visibility",label:"Видимость",icon:"line-chart"},
     {id:"keywords",label:"Ключи",icon:"key-round"},{id:"competitors",label:"Конкуренты",icon:"swords"}]},
     {group:"Семантика",items:[{id:"pool",label:"Подбор запросов",icon:"sparkles"},{id:"gap",label:"Gap-анализ",icon:"radar"},{id:"clusters",label:"Кластеры по выдаче",icon:"network"},{id:"top",label:"Анализ ТОП и ТЗ",icon:"file-search"}]},
     {group:"Ссылки",items:[{id:"links",label:"Ссылки на нас",icon:"link-2"},{id:"donors",label:"Доноры конкурентов",icon:"target"},{id:"placements",label:"Наши размещения",icon:"link"},{id:"anchors",label:"Анкоры",icon:"anchor"}]},
+    {group:"Отчёты",items:[{id:"metrika",label:"Метрика: фразы → цели",icon:"target"},{id:"reports",label:"Недельные отчёты",icon:"file-text"}]},
     {group:"Сервис",items:[{id:"journal",label:"Журнал и расход",icon:"scroll-text"},{id:"settings",label:"Настройки",icon:"settings"}]}],
   views:views_seo,seed:()=>({pid:0,engine:"",region:"",days:14,vdays:30,cluster:"",priority:"",domain:"",thr:"4",meth:"soft",gapComp:""})});
 
