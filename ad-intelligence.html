@@ -16341,7 +16341,9 @@ async function seoCard(kid){
 }
 
 /* действия */
-N.chg.seoSet=(v,ds)=>{const key=ds.key;let val=v==="_"?"":v;if(["pid","days","vdays"].includes(key))val=+val;S.seo[key]=val;
+N.chg.seoSet=(v,ds)=>{const key=ds.key;let val=v==="_"?"":v;if(["pid","days","vdays"].includes(key))val=+val;
+  if(String(S.seo[key]??"")===String(val))return;   // nv-select шлёт change и при перерисовке с тем же значением — без этого сброс и перезагрузка по кругу
+  S.seo[key]=val;
   if(key==="pid"){S.seo.region="";S.seo.cluster="";S.seo.domain="";S.seo.engine=""}seoReset();N.refresh()};
 N.acts.seoExport=b=>{overlay("modal",{title:"Экспорт",size:"sm",body:"<p>Формат файла:</p>",actions:[{label:"CSV",fn(){seoDownload(b.dataset.view,"csv")}},{label:"XLSX",variant:"primary",icon:"download",fn(){seoDownload(b.dataset.view,"xlsx")}}]})};
 N.acts.seoReloadTasks=()=>{SEO.tasks=null;N.refresh()};
