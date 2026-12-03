@@ -377,6 +377,17 @@ nv-icon svg{width:1em;height:1em;stroke-width:2}
 .pl-acts{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;flex:none}
 .pl-chgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:8px}.pl-chcard{display:flex;align-items:center;gap:10px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px}.pl-chcard small{color:var(--ink-3);font-size:12px}
 .pl-chi{width:38px;height:38px;border-radius:10px;display:grid;place-items:center;background:var(--surface-2);flex:none}.pl-chi.telegram{background:#e0f2fe;color:#0284c7}
+.pl-chi.vk{background:#e0e7ff;color:#4f46e5}.pl-chi.ok{background:#ffedd5;color:#ea580c}.pl-chi.rss{background:#fef3c7;color:#b45309}.pl-chi.telegraph{background:#f1f5f9;color:#334155}
+.pl-feed{display:flex;gap:6px;align-items:center;margin-top:4px}.pl-feed code{font-size:11px;background:var(--surface-2);padding:2px 6px;border-radius:6px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block}
+.ps-sum{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}.ps-sum span{background:var(--surface-2);border-radius:999px;padding:3px 10px;font-size:12.5px}
+.ps-list{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}.ps-row{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) 170px;gap:10px;align-items:start;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.ps-row.st-placed{border-color:color-mix(in srgb,var(--ok,#16a34a) 45%,var(--line))}.ps-row.st-skip{opacity:.6}
+.ps-row b a{color:inherit}.ps-row small{display:block;color:var(--ink-3);font-size:12px;line-height:1.45}.ps-badge{display:inline-block;font-size:11px;border-radius:6px;padding:1px 6px;margin-left:6px;background:var(--surface-2);color:var(--ink-2);vertical-align:1px}
+.ps-badge.auto{background:#dcfce7;color:#15803d}.ps-badge.rss{background:#fef3c7;color:#b45309}.ps-comp{color:#b45309!important}
+.ps-in{display:flex;flex-direction:column;gap:4px}.ps-in input,.ps-row select{width:100%;font-size:12.5px}.ps-kit .row{gap:8px;flex-wrap:wrap}
+.pa-v{border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:10px}.pa-v textarea{width:100%;min-height:140px;font:13px/1.5 inherit;border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--surface-2);color:var(--ink)}
+.pa-v h4{margin:0 0 6px;display:flex;justify-content:space-between;align-items:center;gap:8px}.pa-w{color:#b45309;font-size:12px;margin:4px 0}
+@media(max-width:760px){.ps-row{grid-template-columns:1fr}}
 .pl-how{margin:0 0 10px;padding-left:18px;font-size:13px;color:var(--ink-2)}.pl-lbl{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--ink-2)}
 .pl-comp{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:16px}@media (max-width:760px){.pl-comp{grid-template-columns:1fr}}
 .pl-cl{display:flex;flex-direction:column;gap:8px}.pl-ta{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font:14px/1.45 inherit;resize:vertical;background:var(--surface);color:var(--ink)}
@@ -15928,7 +15939,8 @@ N.register({id:"studio",name:"Студия креативов",short:"Студи
    Пространство — как в Студии: личное или активная команда (S.core.teamId). */
 const PL={channels:[],posts:[],loaded:false,loading:false,team:undefined,at:0};
 const PL_ST={draft:["Черновик","pencil-line","muted"],scheduled:["Запланирован","clock","info"],publishing:["Публикуется","loader","info"],published:["Опубликован","check-circle-2","ok"],partial:["Частично","alert-triangle","warn"],failed:["Ошибка","alert-octagon","err"],due:["Выложить вручную","hand","warn"]};
-const PL_PLATFORMS=["Instagram","ВКонтакте","Одноклассники","Дзен","YouTube","TikTok","Авито","Сайт","Другое"];
+const PL_PLATFORMS=["vc.ru","Хабр","TenChat","Spark","Teletype","Пикабу","СберБизнес Live","Instagram","ВКонтакте","Одноклассники","Дзен","YouTube","TikTok","Авито","Сайт","Другое"];
+const PL_KIND={telegram:["Telegram","send"],telegraph:["Telegraph","feather"],vk:["ВКонтакте","users"],ok:["Одноклассники","users-round"],rss:["Дзен (RSS)","rss"],manual:["Вручную","hand"]};
 function plTeam(){const t=teamCur();return t?t.id:null}
 function plQ(){const t=plTeam();return t?{team:t}:{}}
 async function plLoad(force){
@@ -15942,7 +15954,7 @@ function plDayKey(t){const d=new Date(t*1000);return d.getFullYear()+"-"+plPad(d
 function plTime(t){const d=new Date(t*1000);return plPad(d.getHours())+":"+plPad(d.getMinutes())}
 function plLocalInput(t){const d=new Date(t*1000);return d.getFullYear()+"-"+plPad(d.getMonth()+1)+"-"+plPad(d.getDate())+"T"+plPad(d.getHours())+":"+plPad(d.getMinutes())}
 function plCh(id){return PL.channels.find(c=>c.id===id)}
-function plChIcon(c){return c&&c.kind==="telegram"?"send":"hand"}
+function plChIcon(c){return c&&PL_KIND[c.kind]?PL_KIND[c.kind][1]:"hand"}
 function plChip(p){const S_=PL_ST[p.status]||PL_ST.draft,txt=(p.text||"").trim().split("\n")[0]||(p.media.length?"Медиа · "+p.media.length:"Пустой пост");
   return`<button type="button" class="pl-chip st-${S_[2]}" data-pledit="${p.id}" draggable="${["published","publishing"].includes(p.status)?"false":"true"}" title="${esc(S_[0])}: ${esc(txt)}">${p.media[0]&&p.media[0].thumb?`<img src="${esc(p.media[0].thumb)}" alt="">`:""}<span class="tm">${p.scheduled_at?plTime(p.scheduled_at):""}</span><span class="tx">${esc(txt)}</span>${ic(S_[1],12)}</button>`}
 function plCalHtml(){
@@ -15967,28 +15979,39 @@ function plFeedHtml(){
       <div class="pl-main"><div class="pl-meta"><span class="pl-st st-${S_[2]}">${ic(S_[1],12)}${S_[0]}</span>${p.scheduled_at?`<span>${new Date(p.scheduled_at*1000).toLocaleString("ru",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}</span>`:""}${p.channels.map(id=>{const c=plCh(id),r=res[id];return`<span class="pl-chn${r?(r.ok?" ok":r.manual?" man":" bad"):""}" title="${esc(r&&r.error||"")}">${ic(plChIcon(c),12)}${esc(c?c.name:"канал удалён")}${r&&r.link?` <a href="${esc(r.link)}" target="_blank" rel="noopener">открыть</a>`:""}</span>`}).join("")}</div>
         <p class="pl-text">${esc((p.text||"").slice(0,240))||'<span class="muted">Без текста</span>'}</p>
         ${Object.values(res).filter(r=>r.error).map(r=>`<p class="pl-err">${ic("alert-triangle",12)} ${esc(r.name)}: ${esc(r.error)}</p>`).join("")}</div>
-      <div class="pl-acts">${p.status==="due"?`<nv-button size="sm" variant="primary" icon="check" data-pldone="${p.id}">Выложено</nv-button><nv-button size="sm" variant="ghost" icon="download" data-plpack="${p.id}">Файлы и текст</nv-button>`:""}
+      <div class="pl-acts">${p.status==="due"?`<nv-button size="sm" variant="primary" icon="check" data-pldone="${p.id}">Выложено</nv-button><nv-button size="sm" variant="ghost" icon="wand-2" data-pladapt="${p.id}">Тексты по площадкам</nv-button><nv-button size="sm" variant="ghost" icon="download" data-plpack="${p.id}">Файлы и текст</nv-button>`:""}
         <nv-button size="sm" variant="ghost" icon="${["published","publishing"].includes(p.status)?"copy":"pencil"}" icon-only data-pledit="${p.id}">${["published","publishing"].includes(p.status)?"Копия":"Изменить"}</nv-button><nv-button size="sm" variant="ghost" icon="trash-2" icon-only data-pldel="${p.id}">Удалить</nv-button></div></div>`};
   const blocks=G.map(([t,f])=>{const L=PL.posts.filter(f).sort((a,b)=>(a.scheduled_at||9e12)-(b.scheduled_at||9e12));return L.length?`<div class="sect-t">${t} · ${L.length}</div><div class="pl-list">${L.map(row).join("")}</div>`:""}).join("");
   return blocks||`<nv-card><nv-empty icon="calendar-clock" heading="Постов пока нет" text="Создайте пост или отправьте дизайн из Студии кнопкой «В планировщик»."><nv-button variant="primary" icon="plus" data-act="plNew">Новый пост</nv-button></nv-empty></nv-card>`;
 }
 function plChannelsHtml(){
-  const card=c=>`<div class="pl-chcard"><div class="pl-chi ${c.kind}">${ic(plChIcon(c),18)}</div><div class="pl-main"><b>${esc(c.name)}</b><small>${c.kind==="telegram"?`Telegram · ${esc(c.title||c.chat)}${c.bot?" · бот @"+esc(c.bot):""}`:`Вручную · ${esc(c.platform)}`}</small></div><nv-button size="sm" variant="ghost" icon="trash-2" icon-only data-plchdel="${c.id}">Удалить канал</nv-button></div>`;
-  return`<div class="pl-chgrid">${PL.channels.map(card).join("")||'<nv-card><p class="muted" style="margin:0">Каналов пока нет — добавьте Telegram-канал или площадку для ручной выкладки.</p></nv-card>'}</div>
+  const sub=c=>c.kind==="telegram"?`Telegram · ${esc(c.title||c.chat)}${c.bot?" · бот @"+esc(c.bot):""}`:c.kind==="manual"?`Вручную · ${esc(c.platform)}`:`${PL_KIND[c.kind][0]}${c.title?" · "+esc(c.title):""}${c.kind==="rss"?(c.draft?" · черновиками":" · сразу в публикацию"):""}`;
+  const card=c=>`<div class="pl-chcard"><div class="pl-chi ${c.kind}">${ic(plChIcon(c),18)}</div><div class="pl-main"><b>${esc(c.name)}</b><small>${sub(c)}${c.url&&c.kind!=="rss"?` · <a href="${esc(c.url)}" target="_blank" rel="noopener">открыть</a>`:""}</small>${c.feed?`<div class="pl-feed"><code title="${esc(c.feed)}">${esc(c.feed)}</code><nv-button size="sm" variant="ghost" icon="copy" data-plcopy="${esc(c.feed)}">Копировать</nv-button></div>`:""}</div><nv-button size="sm" variant="ghost" icon="trash-2" icon-only data-plchdel="${c.id}">Удалить канал</nv-button></div>`;
+  return`<div class="pl-chgrid">${PL.channels.map(card).join("")||'<nv-card><p class="muted" style="margin:0">Каналов пока нет — добавьте Telegram, Telegraph, VK, Одноклассники, Дзен или площадку для ручной выкладки.</p></nv-card>'}</div>
+  <p class="muted" style="font-size:12.5px;margin:12px 0 0">Куда ещё выкладывать и где стоят ссылки конкурентов — в разделе <a href="#posts-sites">Площадки</a>. Ссылки на свой сайт в постах получают UTM-метки, а опубликованные материалы попадают в SEO → Размещения.</p>
   <div class="grid g2" style="margin-top:14px">
     <nv-card heading="Telegram-канал"><ol class="pl-how"><li>В Telegram откройте <b>@BotFather</b> → /newbot → получите токен.</li><li>Добавьте бота в канал <b>администратором</b> с правом публикации.</li><li>Впишите токен и адрес канала (@имя или ссылку t.me/…).</li></ol>
       <div class="stack" style="gap:8px"><nv-input data-plf="tgname" label="Название в ЛК" placeholder="Например: Канал компании"></nv-input><nv-input data-plf="tgtoken" label="Токен бота" placeholder="123456789:AA…"></nv-input><nv-input data-plf="tgchat" label="Канал" placeholder="@my_channel"></nv-input><div><nv-button variant="primary" icon="send" data-plchadd="telegram">Проверить и подключить</nv-button></div></div></nv-card>
-    <nv-card heading="Площадка без API (вручную)"><p class="muted" style="font-size:12.5px;margin:0 0 8px">Instagram, ВКонтакте, Дзен и другие: в назначенное время придёт уведомление, а пост попадёт в «Требуют внимания» — с готовым текстом и файлами для скачивания.</p>
-      <div class="stack" style="gap:8px"><nv-input data-plf="mname" label="Название" placeholder="Instagram бренда"></nv-input><label class="pl-lbl">Площадка<select class="tm-role" data-plf="mplat">${PL_PLATFORMS.map(x=>`<option>${x}</option>`).join("")}</select></label><div><nv-button icon="plus" data-plchadd="manual">Добавить</nv-button></div></div></nv-card></div>`;
+    <nv-card heading="Telegraph — статьи без регистрации"><p class="muted" style="font-size:12.5px;margin:0 0 8px">Аккаунт автора создаётся автоматически. Каждый пост станет статьёй telegra.ph с заголовком, картинками и ссылками.</p>
+      <div class="stack" style="gap:8px"><nv-input data-plf="tphname" label="Имя автора" placeholder="Лассо"></nv-input><nv-input data-plf="tphurl" label="Ссылка автора" placeholder="https://ваш-сайт.ru"></nv-input><div><nv-button variant="primary" icon="feather" data-plchadd="telegraph">Создать и подключить</nv-button></div></div></nv-card>
+    <nv-card heading="ВКонтакте — сообщество"><ol class="pl-how"><li>Сообщество → Управление → Работа с API → <b>Ключи доступа</b> → создать ключ с правами «стена» и «фотографии».</li><li>Вставьте ключ и адрес сообщества.</li></ol>
+      <div class="stack" style="gap:8px"><nv-input data-plf="vkname" label="Название в ЛК" placeholder="VK компании"></nv-input><nv-input data-plf="vkgroup" label="Сообщество" placeholder="vk.com/my_group"></nv-input><nv-input data-plf="vktoken" type="password" label="Ключ доступа сообщества"></nv-input><div><nv-button variant="primary" icon="users" data-plchadd="vk">Проверить и подключить</nv-button></div></div></nv-card>
+    <nv-card heading="Одноклассники — группа"><ol class="pl-how"><li>Создайте приложение OK (тип «внешнее») и запросите права <b>GROUP_CONTENT</b>.</li><li>В настройках приложения возьмите публичный ключ, вечный токен и session_secret_key; id группы — из её адреса.</li></ol>
+      <div class="stack" style="gap:8px"><nv-input data-plf="okname" label="Название в ЛК" placeholder="OK компании"></nv-input><nv-input data-plf="okgid" label="ID группы" placeholder="70000001234567"></nv-input><nv-input data-plf="okapp" label="Публичный ключ приложения"></nv-input><nv-input data-plf="oktoken" type="password" label="Вечный токен"></nv-input><nv-input data-plf="oksecret" type="password" label="session_secret_key"></nv-input><div><nv-button variant="primary" icon="users-round" data-plchadd="ok">Проверить и подключить</nv-button></div></div></nv-card>
+    <nv-card heading="Дзен — через RSS"><p class="muted" style="font-size:12.5px;margin:0 0 8px">API публикации у Дзена нет, но он сам забирает статьи из RSS. ЛК ведёт ленту: пост в этот канал попадает в неё в назначенное время. Адрес ленты вставьте в Студии Дзена: Настройки → Импорт из RSS.</p>
+      <div class="stack" style="gap:8px"><nv-input data-plf="dzname" label="Название в ЛК" placeholder="Дзен компании"></nv-input><label class="pl-chk"><input type="checkbox" data-plf="dzdraft" checked><span>Импортировать черновиками (проверю и опубликую в Дзене сам)</span></label><div><nv-button variant="primary" icon="rss" data-plchadd="rss">Создать ленту</nv-button></div></div></nv-card>
+    <nv-card heading="Площадка без API (вручную)"><p class="muted" style="font-size:12.5px;margin:0 0 8px">vc.ru, Хабр, TenChat, Spark и другие: в назначенное время придёт уведомление, пост попадёт в «Требуют внимания» с текстом под площадку и файлами. После «Выложено» вставьте ссылку на публикацию — она уйдёт в SEO.</p>
+      <div class="stack" style="gap:8px"><nv-input data-plf="mname" label="Название" placeholder="vc.ru компании"></nv-input><label class="pl-lbl">Площадка<select class="tm-role" data-plf="mplat">${PL_PLATFORMS.map(x=>`<option>${x}</option>`).join("")}</select></label><div><nv-button icon="plus" data-plchadd="manual">Добавить</nv-button></div></div></nv-card></div>`;
 }
 function plWrap(inner){const tm=teamCur();return(TEAM.list.length?teamWsHtml():"")+(tm&&tm.role==="viewer"?`<nv-callout tone="info" style="margin-bottom:10px">В команде «${esc(tm.name)}» у вас роль «наблюдатель» — посты можно смотреть.</nv-callout>`:"")+inner}
 function plView(kind,title,sub){return{title,sub,actions:`<nv-button variant="primary" icon="plus" data-act="plNew">Новый пост</nv-button>`,
   body:`<div id="pl-root"><nv-skeleton count="4"></nv-skeleton></div>`,
-  async after(root){await plLoad();const el=root.querySelector("#pl-root");if(!el)return;el.innerHTML=plWrap(kind==="cal"?plCalHtml():kind==="feed"?plFeedHtml():plChannelsHtml());plBind(el)}}}
+  async after(root){await plLoad();if(kind==="sites")await psLoad();const el=root.querySelector("#pl-root");if(!el)return;el.innerHTML=plWrap(kind==="cal"?plCalHtml():kind==="feed"?plFeedHtml():kind==="sites"?plSitesHtml():plChannelsHtml());plBind(el)}}}
 const views_posts={
   calendar(){return plView("cal","Календарь публикаций","Посты по дням: перетаскивайте, чтобы перенести. Telegram публикуется сам, остальные площадки — с напоминанием.")},
   feed(){return plView("feed","Лента постов","Всё по статусам: что требует внимания, что запланировано, черновики и опубликованное.")},
-  channels(){return plView("ch","Каналы","Куда публикуем: Telegram-каналы (автоматически) и площадки без API (напоминание + готовый пакет).")},
+  channels(){return plView("ch","Каналы","Куда публикуем: Telegram, Telegraph, VK, Одноклассники — автоматически; Дзен — через RSS; остальные площадки — напоминание и текст под площадку.")},
+  sites(){return plView("sites","Площадки","Где выкладывать статьи и получать ссылки: площадки, каталоги и доноры конкурентов из SEO. Регистрируетесь вы сами — ЛК даёт готовые тексты и ведёт статусы.")},
 };
 function plBind(el){
   const run=async fn=>{try{await fn()}catch(e){toast(e.message||String(e),{tone:"danger"})}};
@@ -15998,13 +16021,23 @@ function plBind(el){
     else if(b=g("[data-plnew]")){const [y,m,d]=b.dataset.plnew.split("-").map(Number);const t=new Date(y,m-1,d,12,0);plComposer(null,{at:t.getTime()/1000})}
     else if(b=g("[data-pledit]")){const p=PL.posts.find(x=>x.id===+b.dataset.pledit);if(p)plComposer(["published","publishing"].includes(p.status)?{...p,id:null,status:"draft",scheduled_at:null}:p)}
     else if(b=g("[data-pldel]"))teamConfirm("Удалить пост?","Из Telegram уже опубликованное не удалится — только из планировщика.",()=>run(async()=>{await apiDelete("/api/v1/planner/posts/"+b.dataset.pldel);await plLoad(true);N.refresh()}));
-    else if(b=g("[data-pldone]"))run(async()=>{await apiPost("/api/v1/planner/posts/"+b.dataset.pldone+"/done",{});await plLoad(true);N.refresh();toast("Отмечено как выложенное",{tone:"success"})});
+    else if(b=g("[data-pldone]"))plDoneDlg(PL.posts.find(x=>x.id===+b.dataset.pldone));
+    else if(b=g("[data-pladapt]")){const p=PL.posts.find(x=>x.id===+b.dataset.pladapt);if(p)plAdaptDlg({id:p.id,title:p.title,text:p.text,channels:p.channels})}
+    else if(b=g("[data-plcopy]")){navigator.clipboard.writeText(b.dataset.plcopy).then(()=>toast("Скопировано",{tone:"success"}),()=>{})}
+    else if(psClick(e,g,run)){}
     else if(b=g("[data-plpack]"))plPack(PL.posts.find(x=>x.id===+b.dataset.plpack));
     else if(b=g("[data-plchdel]"))teamConfirm("Удалить канал?","Запланированные посты в этот канал не уйдут.",()=>run(async()=>{await apiDelete("/api/v1/planner/channels/"+b.dataset.plchdel);await plLoad(true);N.refresh()}));
     else if(b=g("[data-plchadd]"))run(async()=>{const v=k=>{const i=el.querySelector(`[data-plf="${k}"]`);return((i&&(i.value||i.getAttribute("value")))||"").trim()};const kind=b.dataset.plchadd;
-      const body=kind==="telegram"?{kind,name:v("tgname")||v("tgchat")||"Telegram",bot_token:v("tgtoken"),chat:v("tgchat")}:{kind,name:v("mname")||v("mplat"),platform:v("mplat")};
+      const chk=k=>{const i=el.querySelector(`[data-plf="${k}"]`);return!!(i&&i.checked)};
+      const body=kind==="telegram"?{kind,name:v("tgname")||v("tgchat")||"Telegram",bot_token:v("tgtoken"),chat:v("tgchat")}
+        :kind==="telegraph"?{kind,name:"Telegraph · "+(v("tphname")||"автор"),author_name:v("tphname"),author_url:v("tphurl")}
+        :kind==="vk"?{kind,name:v("vkname")||"ВКонтакте",token:v("vktoken"),group:v("vkgroup")}
+        :kind==="ok"?{kind,name:v("okname")||"Одноклассники",token:v("oktoken"),secret:v("oksecret"),app_key:v("okapp"),group:v("okgid")}
+        :kind==="rss"?{kind,name:v("dzname")||"Дзен",draft:chk("dzdraft")}
+        :{kind,name:v("mname")||v("mplat"),platform:v("mplat")};
       if(plTeam())body.team_id=plTeam();b.setAttribute("loading","");try{await apiPost("/api/v1/planner/channels",body)}finally{b.removeAttribute("loading")}await plLoad(true);N.refresh();toast("Канал подключён",{tone:"success"})});
   };
+  el.onchange=e=>psChange(e,run);
   /* перенос перетаскиванием */
   el.addEventListener("dragstart",e=>{const c=e.target.closest("[data-pledit]");if(!c)return;e.dataTransfer.setData("text/plpost",c.dataset.pledit);e.dataTransfer.effectAllowed="move"});
   el.addEventListener("dragover",e=>{const d=e.target.closest("[data-plday]");if(d&&[...e.dataTransfer.types].includes("text/plpost")){e.preventDefault();el.querySelectorAll(".pl-day.drop").forEach(x=>x.classList.remove("drop"));d.classList.add("drop")}});
@@ -16031,11 +16064,13 @@ function plComposer(p,o){o=o||{};p=p||{text:o.text||"",media:o.media||[],channel
   const chs=()=>PL.channels.map(c=>`<label class="pl-chk"><input type="checkbox" value="${c.id}" ${p.channels.includes(c.id)?"checked":""}>${ic(plChIcon(c),13)}<span>${esc(c.name)}</span></label>`).join("")||`<p class="muted" style="font-size:12.5px;margin:0">Каналов нет — <a href="#posts-channels" data-plgo>подключите</a>. Пока можно сохранить черновик.</p>`;
   const {root,close}=overlay("modal",{title:p.id?"Пост":"Новый пост",service:"posts",size:"lg",
     body:`<div class="pl-comp"><div class="pl-cl">
+      <label class="pl-lbl">Заголовок <small class="muted">для статей (Telegraph, Дзен, vc.ru, Хабр); в соцсетях станет первой строкой, в Telegram не уходит</small><input class="tm-role pl-title" maxlength="256" value="${esc(p.title||"")}" placeholder="необязательно"></label>
       <label class="pl-lbl">Текст<textarea class="pl-ta" rows="7" placeholder="Что публикуем? Ссылки, эмодзи и переносы строк сохраняются.">${esc(p.text||"")}</textarea></label><div class="pl-cnt"></div>
       <div class="pl-lbl">Медиа <small class="muted">до 10 файлов: картинки или видео, несколько — уйдут альбомом</small></div>
       <div class="pl-media"></div>
       <div class="row" style="gap:6px;flex-wrap:wrap"><label class="pl-up">${ic("upload",14)} Загрузить<input type="file" accept="image/*,video/mp4,video/webm,video/quicktime" multiple hidden data-plfile></label><nv-button size="sm" variant="ghost" icon="palette" data-plstudio>Из Студии</nv-button></div>
       <div class="pl-lbl" style="margin-top:6px">Каналы</div><div class="pl-chks">${chs()}</div>
+      <div><nv-button size="sm" variant="ghost" icon="wand-2" data-pladaptc>Тексты по площадкам</nv-button></div>
       <div class="pl-lbl" style="margin-top:6px">Когда</div>
       <div class="pp-seg pl-when">${[["draft","Черновик"],["now","Сейчас"],["at","Запланировать"]].map(([k,t])=>`<button type="button" data-plwhen="${k}">${t}</button>`).join("")}</div>
       <input type="datetime-local" class="tm-role pl-dt" value="${plLocalInput(M.at)}">
@@ -16051,7 +16086,8 @@ function plComposer(p,o){o=o||{};p=p||{text:o.text||"",media:o.media||[],channel
     q(".pl-pt").textContent=t||(M.media.length?"":"Текст поста");q(".pl-ptime").textContent=M.when==="at"?new Date(M.at*1000).toLocaleString("ru",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}):M.when==="now"?"сейчас":"черновик"};
   paint();ta.addEventListener("input",paint);
   q(".pl-dt").addEventListener("change",e=>{const v=new Date(e.target.value);if(!isNaN(v))M.at=v.getTime()/1000;paint()});
-  root.addEventListener("click",e=>{const b=e.target.closest("[data-plwhen],[data-plrm],[data-plstudio],[data-plgo]");if(!b)return;
+  root.addEventListener("click",e=>{const b=e.target.closest("[data-plwhen],[data-plrm],[data-plstudio],[data-plgo],[data-pladaptc]");if(!b)return;
+    if(b.hasAttribute("data-pladaptc")){plAdaptDlg({id:p.id||null,title:q(".pl-title").value,text:ta.value,channels:[...root.querySelectorAll(".pl-chk input:checked")].map(i=>+i.value)});return}
     if(b.dataset.plwhen){M.when=b.dataset.plwhen;paint()}else if(b.dataset.plrm!=null){M.media.splice(+b.dataset.plrm,1);paint()}
     else if(b.hasAttribute("data-plgo")){close()}
     else if(b.hasAttribute("data-plstudio"))plFromStudioPick(async items=>{M.media.push(...items);paint()},v=>{M.busy=v;paint()})});
@@ -16060,7 +16096,7 @@ function plComposer(p,o){o=o||{};p=p||{text:o.text||"",media:o.media||[],channel
   const save=async root=>{const channels=[...root.querySelectorAll(".pl-chk input:checked")].map(i=>+i.value);
     if(M.when!=="draft"&&!channels.length){toast("Выберите канал или сохраните черновиком",{tone:"warning"});return}
     if(M.when==="at"&&M.at<Date.now()/1000-30){toast("Время уже прошло — выберите будущее или «Сейчас»",{tone:"warning"});return}
-    const body={text:ta.value,media:M.media.map(m=>m.id),channels,scheduled_at:M.when==="at"?M.at:null,publish_now:M.when==="now",design_id:p.design_id||null,note:q(".pl-note").value};
+    const body={title:q(".pl-title").value,text:ta.value,media:M.media.map(m=>m.id),channels,scheduled_at:M.when==="at"?M.at:null,publish_now:M.when==="now",design_id:p.design_id||null,note:q(".pl-note").value};
     if(!p.id&&plTeam())body.team_id=plTeam();
     try{p.id?await apiPut("/api/v1/planner/posts/"+p.id,body):await apiPost("/api/v1/planner/posts",body);close();await plLoad(true);
       toast(M.when==="now"?"Публикую…":M.when==="at"?"Запланировано на "+new Date(M.at*1000).toLocaleString("ru",{day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"}):"Черновик сохранён",{tone:"success"});
@@ -16068,6 +16104,61 @@ function plComposer(p,o){o=o||{};p=p||{text:o.text||"",media:o.media||[],channel
     catch(er){toast(er.message,{tone:"danger"})}};
 }
 Object.assign(NEON.acts,{plNew(){plLoad().then(()=>plComposer(null))}});
+/* «Выложено»: адрес публикации по каждой ручной площадке → площадки и SEO-размещения */
+function plDoneDlg(p){if(!p)return;const res=p.results||{},man=Object.entries(res).filter(([,r])=>r.manual);
+  const {root,close}=overlay("modal",{title:"Выложено",subtitle:"Вставьте ссылки на публикации — ЛК отметит площадку «размещено» и добавит ссылку в SEO → Размещения (проверка, что ссылка жива). Можно оставить пустым.",service:"posts",
+    body:man.map(([id,r])=>`<label class="pl-lbl" style="margin-bottom:8px">${esc(r.name||"Площадка")}<input class="tm-role" data-pldl="${id}" placeholder="https://…" value="${esc(r.link||"")}"></label>`).join("")||'<p class="muted">Ручных площадок в посте нет.</p>',
+    actions:[{label:"Отмена"},{label:"Готово",variant:"primary",icon:"check",fn:()=>{(async()=>{const links={};root.querySelectorAll("[data-pldl]").forEach(i=>{if(i.value.trim())links[i.dataset.pldl]=i.value.trim()});
+      try{await apiPost("/api/v1/planner/posts/"+p.id+"/done",{links});close();await plLoad(true);N.refresh();toast(Object.keys(links).length?"Отмечено, ссылки ушли в площадки и SEO":"Отмечено как выложенное",{tone:"success"})}catch(er){toast(er.message,{tone:"danger"})}})();return false}}]})}
+/* тексты под площадки: заголовок, лимиты, UTM, ссылка на сайт */
+async function plAdaptDlg(p){const slugs=[...new Set((p.channels||[]).map(id=>plCh(id)).filter(c=>c&&c.kind!=="telegram").map(c=>c.slug).filter(Boolean))];
+  let r;try{r=await apiPost("/api/v1/planner/adapt",{title:p.title||"",text:p.text||"",post_id:p.id||null,slugs,team_id:plTeam()})}catch(e){toast(e.message,{tone:"danger"});return}
+  const V=r.variants||[];
+  const {root}=overlay("modal",{title:"Тексты по площадкам",subtitle:(r.kit&&r.kit.site_url?"Ссылки на "+esc(r.kit.site_url)+" размечены UTM (utm_source = площадка).":"Заполните «Набор для регистрации» в Площадках — тогда ссылки на сайт получат UTM и добавятся в конец текста.")+(slugs.length?"":" Площадки в посте не выбраны — показаны все."),service:"posts",size:"lg",
+    body:V.map((v,i)=>`<div class="pa-v"><h4><span>${esc(v.name)} <small class="muted">${v.chars} симв. · ${v.fmt==="md"?"Markdown":v.fmt==="html"?"HTML":"текст"}</small></span><span class="row" style="gap:4px">${v.title?`<nv-button size="sm" variant="ghost" icon="heading" data-pacp="t${i}">Заголовок</nv-button>`:""}<nv-button size="sm" variant="secondary" icon="copy" data-pacp="b${i}">Текст</nv-button></span></h4>
+      ${v.title?`<p style="margin:0 0 6px"><b>${esc(v.title)}</b></p>`:""}${v.warnings.map(w=>`<p class="pa-w">${ic("alert-triangle",12)} ${esc(w)}</p>`).join("")}<textarea readonly>${esc(v.text)}</textarea>${v.how?`<small class="muted">${esc(v.how)}</small>`:""}</div>`).join("")||'<p class="muted">Нет площадок</p>',actions:[{label:"Закрыть"}]});
+  root.addEventListener("click",e=>{const b=e.target.closest("[data-pacp]");if(!b)return;const k=b.dataset.pacp,v=V[+k.slice(1)];navigator.clipboard.writeText(k[0]==="t"?v.title:v.text).then(()=>toast("Скопировано",{tone:"success"}),()=>{})})}
+/* ---------- Площадки (2026-12-03): каталог, статусы, доноры конкурентов, набор для регистрации; /api/v1/planner/sites ---------- */
+const PS={data:null,team:undefined};
+const PS_ST={todo:"Нужно зарегистрироваться",registered:"Зарегистрированы",connected:"Подключено",placed:"Размещено",skip:"Не подходит"};
+const PS_MODE={auto:["Автопубликация","auto"],rss:["Через RSS","rss"],manual:["Вручную","man"],form:["Заявка","man"],pitch:["Через редакцию","man"]};
+async function psLoad(){try{PS.data=await api("/api/v1/planner/sites",plQ());PS.team=plTeam()}catch(e){toast("Площадки не загрузились: "+e.message,{tone:"danger"})}}
+function plSitesHtml(){const d=PS.data;if(!d)return'<nv-card><p class="muted">Нет данных</p></nv-card>';const k=d.kit||{};
+  const cnt={};d.sites.forEach(x=>cnt[x.status]=(cnt[x.status]||0)+1);
+  const comp=x=>x.donor?`<small class="ps-comp">${ic("link",11)} ссылки ${x.donor.n_comps} конкурент${x.donor.n_comps===1?"а":"ов"}: ${esc(x.donor.comps.slice(0,3).join(", "))}${x.donor.trust!=null?" · доверие "+x.donor.trust:""}${x.donor.ours?" · на нас уже есть ссылка":""}</small>`:"";
+  const row=x=>{const m=PS_MODE[x.mode]||PS_MODE.manual,need=(x.mode==="auto"||x.mode==="rss")&&!x.channels.length;
+    return`<div class="ps-row st-${x.status}" data-ps="${esc(x.slug)}"><div><b>${x.url?`<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.name)}</a>`:esc(x.name)}</b><span class="ps-badge ${m[1]}">${m[0]}</span>${comp(x)}<small>${esc(x.how||"")}</small>${need?`<small><a href="#posts-channels">${ic("plug",11)} Подключить канал</a></small>`:x.channels.length?`<small>${ic("check",11)} канал подключён</small>`:""}</div>
+      <div class="ps-in"><input class="tm-role" data-psf="account_url" value="${esc(x.account_url)}" placeholder="Ваш профиль на площадке"><input class="tm-role" data-psf="placed_url" value="${esc(x.placed_url)}" placeholder="Ссылка на размещение → SEO"></div>
+      <div class="ps-in"><select class="tm-role" data-psf="status">${Object.entries(PS_ST).map(([v,t])=>`<option value="${v}" ${x.status===v?"selected":""}>${t}</option>`).join("")}</select>${x.custom?`<nv-button size="sm" variant="ghost" icon="trash-2" data-psdel="${esc(x.slug)}">Убрать</nv-button>`:""}</div></div>`};
+  const groups=Object.entries(d.groups).map(([g,t])=>{const L=d.sites.filter(x=>x.group===g).sort((a,b)=>(b.donor?b.donor.n_comps:0)-(a.donor?a.donor.n_comps:0));return L.length?`<div class="sect-t">${esc(t)} · ${L.length}</div><div class="ps-list">${L.map(row).join("")}</div>`:""}).join("");
+  const don=d.donors.length?`<div class="sect-t">Ещё доноры конкурентов · ${d.donors.length}</div><nv-card><p class="muted" style="font-size:12.5px;margin:0 0 8px">Сайты, которые ссылаются на конкурентов, но не на нас (по данным SEO → Ссылки). Добавьте подходящие в план.</p><div class="ps-list">${d.donors.slice(0,40).map(x=>`<div class="ps-row"><div><b><a href="https://${esc(x.host)}" target="_blank" rel="noopener">${esc(x.host)}</a></b><small class="ps-comp">${x.n_comps} конкурент${x.n_comps===1?"":"ов"}: ${esc(x.comps.slice(0,3).join(", "))} · ссылок ${x.links}${x.trust!=null?" · доверие "+x.trust:""}</small><small><a href="${esc(x.sample)}" target="_blank" rel="noopener">пример ссылки</a></small></div><div></div><div><nv-button size="sm" icon="plus" data-psadd="${esc(x.host)}">В план</nv-button></div></div>`).join("")}</div></nv-card>`
+    :`<p class="muted" style="font-size:12.5px">${d.seo_project_id?"Доноров конкурентов, которых нет в списке, не найдено.":"Доноры конкурентов появятся, когда в наборе указан сайт с SEO-проектом."}</p>`;
+  const f=(id,label,ph,area)=>`<label class="pl-lbl">${label}<span class="row" style="gap:6px;align-items:flex-start">${area?`<textarea class="tm-role" data-pskf="${id}" rows="4" style="flex:1" placeholder="${ph}">${esc(k[id]||"")}</textarea>`:`<input class="tm-role" data-pskf="${id}" style="flex:1" value="${esc(k[id]||"")}" placeholder="${ph}">`}<nv-button size="sm" variant="ghost" icon="copy" icon-only data-pskcp="${id}">Копировать</nv-button></span></label>`;
+  return`<div class="ps-sum">${Object.entries(PS_ST).map(([v,t])=>`<span>${t}: <b>${cnt[v]||0}</b></span>`).join("")}</div>
+  <nv-card heading="Набор для регистрации" class="ps-kit"><p class="muted" style="font-size:12.5px;margin:0 0 10px">Регистрируетесь вы сами: у площадок нет API регистрации, а пароли и коды подтверждения в ЛК не хранятся. Здесь — готовые тексты для профилей и заявок в каталоги; кнопка рядом копирует поле.</p>
+    <div class="grid g2">${f("brand","Название","Лассо")}${f("site_url","Сайт","https://lassox.ru")}${f("short","Коротко (до 160 символов)","Виджеты для сайта: …")}${f("keywords","Ключевые слова","виджеты для сайта, квизы, …")}</div>
+    ${f("long","Описание для профиля и каталогов","Что делает продукт, для кого, чем отличается…",true)}
+    <div class="row" style="margin-top:8px;align-items:center"><label class="pl-chk"><input type="checkbox" data-pskf="utm" ${k.utm!==false?"checked":""}><span>UTM на ссылки сайта</span></label><label class="pl-chk"><input type="checkbox" data-pskf="add_link" ${k.add_link!==false?"checked":""}><span>Добавлять ссылку на сайт, если её нет</span></label>
+      ${d.projects&&d.projects.length?`<label class="pl-lbl" style="flex-direction:row;align-items:center">SEO-проект<select class="tm-role" data-pskf="seo_project_id"><option value="">по домену сайта</option>${d.projects.map(pr=>`<option value="${pr.id}" ${k.seo_project_id===pr.id?"selected":""}>${esc(pr.name)} · ${esc(pr.domain)}</option>`).join("")}</select></label>`:""}
+      <nv-button variant="primary" icon="check" data-pskit>Сохранить набор</nv-button></div></nv-card>
+  <div style="margin-top:14px">${groups}</div>${don}
+  <nv-card heading="Своя площадка"><div class="row" style="gap:8px;flex-wrap:wrap"><input class="tm-role" data-psnew placeholder="домен, например rb.ru" style="flex:1;min-width:200px"><nv-button icon="plus" data-psaddnew>Добавить</nv-button></div></nv-card>`}
+function psRowBody(slug){const x=(PS.data.sites||[]).find(s=>s.slug===slug)||{},row=document.querySelector(`[data-ps="${CSS.escape(slug)}"]`),v=f=>{const i=row&&row.querySelector(`[data-psf="${f}"]`);return i?i.value.trim():(x[f]||"")};
+  return{status:v("status")||x.status||"todo",account_url:v("account_url"),placed_url:v("placed_url"),note:x.note||"",name:x.name||"",url:x.url||"",grp:x.group||"",team_id:plTeam()}}
+async function psPut(slug,body){const r=await apiPut("/api/v1/planner/sites/"+encodeURIComponent(slug),body);await psLoad();N.refresh();toast(r.seo_placement?"Сохранено, ссылка добавлена в SEO → Размещения":"Сохранено",{tone:"success"})}
+function psClick(e,g,run){let b;
+  if(b=g("[data-pskit]")){run(async()=>{const root=b.closest("nv-card"),body={team_id:plTeam()};root.querySelectorAll("[data-pskf]").forEach(i=>{const k=i.dataset.pskf;body[k]=i.type==="checkbox"?i.checked:k==="seo_project_id"?(i.value?+i.value:null):i.value.trim()});
+    b.setAttribute("loading","");try{await apiPut("/api/v1/planner/kit",body)}finally{b.removeAttribute("loading")}await psLoad();N.refresh();toast("Набор сохранён",{tone:"success"})});return true}
+  if(b=g("[data-pskcp]")){const i=b.closest("label").querySelector("[data-pskf]");navigator.clipboard.writeText(i?i.value:"").then(()=>toast("Скопировано",{tone:"success"}),()=>{});return true}
+  if(b=g("[data-psadd]")){const h=b.dataset.psadd;run(()=>psPut(h,{status:"todo",name:h,url:"https://"+h,grp:"donor",account_url:"",placed_url:"",note:"",team_id:plTeam()}));return true}
+  if(b=g("[data-psaddnew]")){const i=document.querySelector("[data-psnew]"),h=(i&&i.value||"").trim().toLowerCase().replace(/^https?:\/\//,"").replace(/^www\./,"").replace(/\/.*$/,"");if(!h){toast("Впишите домен",{tone:"warning"});return true}
+    run(()=>psPut(h,{status:"todo",name:h,url:"https://"+h,grp:"donor",account_url:"",placed_url:"",note:"",team_id:plTeam()}));return true}
+  if(b=g("[data-psdel]")){const sl=b.dataset.psdel;run(async()=>{await apiDelete("/api/v1/planner/sites/"+encodeURIComponent(sl)+(plTeam()?"?team="+plTeam():""));await psLoad();N.refresh()});return true}
+  return false}
+function psChange(e,run){const i=e.target.closest("[data-psf]");if(!i)return;const row=i.closest("[data-ps]");if(!row)return;const slug=row.dataset.ps;
+  if(i.dataset.psf==="placed_url"&&i.value.trim()&&!/^https?:\/\//.test(i.value.trim())){toast("Ссылка должна начинаться с https://",{tone:"warning"});return}
+  const body=psRowBody(slug);if(i.dataset.psf==="placed_url"&&i.value.trim()&&body.status!=="placed"){body.status="placed"}
+  run(()=>psPut(slug,body))}
 /* v8-8: из Студии в пост — страницы дизайна картинками (альбом) или ролик MP4 */
 async function plDesignMedia(d,kind,busy){busy&&busy(true);const out=[];
   try{if(kind==="video"){const bl=await studioExportVideo({blob:true,design:d});if(bl)out.push(await plUpload(bl,(d.name||"design")+".mp4"))}
@@ -16090,8 +16181,8 @@ async function studioToPlanner(){const d=studioDesign();if(!d.layers.length){toa
   if(!anim)return go("img");
   overlay("modal",{title:"В планировщик",service:"studio",body:`<p style="margin:0">В дизайне есть анимация. Отправить его роликом MP4 или картинками страниц?</p>`,actions:[{label:"Картинки",fn:()=>{go("img")}},{label:"Видео MP4",variant:"primary",fn:()=>{go("video")}}]})}
 N.register({id:"posts",name:"Публикации",short:"Посты",tag:"Content Planner",icon:"calendar-clock",rail:"main",status:"ready",
-  desc:"Календарь постов: Telegram публикуется сам, другие площадки — с напоминанием",
-  nav:[{group:"Публикации",items:[{id:"calendar",label:"Календарь",icon:"calendar-days"},{id:"feed",label:"Лента постов",icon:"list",count:()=>PL.posts.filter(p=>["failed","partial","due"].includes(p.status)).length||""},{id:"channels",label:"Каналы",icon:"radio-tower"}]}],
+  desc:"Календарь постов: Telegram, Telegraph, VK, OK и Дзен публикуются сами, остальные площадки — с напоминанием; площадки и ссылки для SEO",
+  nav:[{group:"Публикации",items:[{id:"calendar",label:"Календарь",icon:"calendar-days"},{id:"feed",label:"Лента постов",icon:"list",count:()=>PL.posts.filter(p=>["failed","partial","due"].includes(p.status)).length||""},{id:"channels",label:"Каналы",icon:"radio-tower"},{id:"sites",label:"Площадки",icon:"globe"}]}],
   views:views_posts,seed:()=>({mode:"month",month:null,weekStart:null})});
 
 
