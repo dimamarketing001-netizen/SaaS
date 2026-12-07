@@ -7627,7 +7627,12 @@ const E2E_V={bad:["Хуже среднего","danger"],weak:["Ниже сред
 const E2E_PL={exclude:["Исключить","danger"],suspect:["Подозрение","warning"],watch:["Наблюдать","neutral"],keep:["Оставить","success"],few:["Мало данных","neutral"],search:["Поиск","info"]};
 const E2E_CR={pause:["Остановить","danger"],lower:["Снизить ставку","warning"],keep:["Оставить","neutral"],raise:["Повысить ставку","success"]};
 const E2E_CA={stop:["Остановить","danger"],watch:["Наблюдать","warning"],keep:["Оставить","neutral"],scale:["Масштабировать","success"]};
-const E2E_FLAG={app:"приложение",bounce:"много отказов",ctr:"аномальный CTR"};
+const E2E_FLAG={app:"приложение",bounce:"много отказов",ctr:"аномальный CTR",junk:"мусорные лиды"};
+const E2E_HOWM={goal:"по цели ± 2 мин",clientid:"по ClientID",visit:"по ближайшему визиту"};
+/* срезы по визиту (площадки, устройства, города): есть ли лиды Б24, связанные с визитами Метрики */
+function e2eVisitPrim(d){const m=d.metrika||{};return m.matched?(m.primary||"lead"):"conv"}
+function e2eMkNote(d){const m=d.metrika||{};if(!m.leads)return "";const h=m.how||{};
+  return `Лиды Б24 сюда привязаны через визиты Метрики: <b>${fmt(m.matched||0)} из ${fmt(m.leads)}</b> (${Object.keys(h).map(k=>`${E2E_HOWM[k]||k} ${fmt(h[k])}`).join(", ")||"—"}); ожидание считается от доли связанных лидов. Вердикт — худший из двух сигналов: конверсии Директа и лиды Б24.`}
 const E2E_PRIM={qual:"квалифицированные лиды Б24",lead:"лиды Б24",conv:"конверсии Директа"};
 function e2eState(){return S.ads.e2e=S.ads.e2e||{data:null,loading:false,progress:null,tab:"sum",sub:"cr",plF:"exclude",kwF:"crit",seq:0}}
 async function loadE2e(refresh){
@@ -7714,6 +7719,9 @@ function e2eAfter(root){
   const actions=[act(A.exclude_places&&A.exclude_places.count,`площадок исключить — на них ${fmt(A.exclude_places&&A.exclude_places.clicks||0)} кликов (${e2eP(A.exclude_places&&A.exclude_places.share_clicks)} трафика) без результата${A.exclude_places&&A.exclude_places.cost?", "+e2eR(A.exclude_places.cost):""}`,"place","danger"),
     act(A.suspect_places,"площадок с признаками мусора (приложения, отказы, аномальный CTR) — данных для приговора мало, проверить","place","warning"),
     act(A.stop_campaigns,"кампаний статистически хуже среднего по проекту — остановить или заменить креатив","camp","danger"),
+    act(A.goal_broken,"кампаний, где лиды в Б24 есть, а цель lead в Метрике не срабатывает: Директ не видит конверсий и не обучается (оплата за конверсии) — проверить отправку цели на сайте","camp","danger"),
+    act(A.junk_places,"площадок, где больше половины лидов — мусор (по визитам Метрики)","place","danger"),
+    act(A.bad_answers,"ответов анкеты, при которых лиды заметно хуже (меньше квалифицированных или больше мусора) — использовать в квизе как фильтр","ans","warning"),
     act(A.bad_creatives,"креативов хуже среднего — не тиражировать в новых запусках","cr","danger"),
     act(A.top_creatives,"креативов лучше среднего — тиражировать в следующей партии","cr","success"),
     act(A.scale_campaigns,"кампаний лучше среднего — поднять бюджет / CRR","camp","success"),
@@ -7721,12 +7729,13 @@ function e2eAfter(root){
     act(A.new_keywords,"поисковых запросов с конверсиями — добавить ключами","kw","success"),
     act(A.pause_criteria,"условий показа хуже среднего","kw","warning"),
     act(A.demo_adjust,"корректировок ставок по полу и возрасту","demo","info")].join("");
-  const tabs=`sum:Сводка|cr:Креативы:${((d.glue||{})["image+title+text"]||d.creatives||[]).length}|place:Площадки:${d.placements_total||0}|kw:Ключи и запросы|demo:Пол и возраст|dev:Устройства и регионы|camp:Кампании:${(d.campaigns||[]).length}|how:Как считаем`;
+  const tabs=`sum:Сводка|cr:Креативы:${((d.glue||{})["image+title+text"]||d.creatives||[]).length}|place:Площадки:${d.placements_total||0}|kw:Ключи и запросы|demo:Пол и возраст|dev:Устройства и регионы|ans:Анкеты:${(d.answers||[]).length}|camp:Кампании:${(d.campaigns||[]).length}|how:Как считаем`;
   el.innerHTML=`${prog}
-    ${errs.length?`<nv-callout tone="warning" heading="Часть отчётов Директа не построилась (${errs.length})" style="margin-bottom:12px">${errs.slice(0,3).map(x=>esc(String(x).slice(0,180))).join("<br>")}${errs.length>3?"<br>…и ещё "+(errs.length-3):""}<br>Нажмите «Обновить» позже — готовые отчёты возьмутся из кэша.</nv-callout>`:""}
+    ${errs.length?`<nv-callout tone="warning" heading="Часть отчётов Директа и Метрики не построилась (${(d.progress&&d.progress.errors_total)||errs.length})" style="margin-bottom:12px">${errs.slice(0,3).map(x=>esc(String(x).slice(0,180))).join("<br>")}${((d.progress&&d.progress.errors_total)||errs.length)>3?"<br>…и ещё "+(((d.progress&&d.progress.errors_total)||errs.length)-3):""}<br>Нажмите «Обновить» позже — готовые отчёты возьмутся из кэша.</nv-callout>`:""}
     ${(d.crm_errors||[]).length?`<nv-callout tone="warning" heading="Б24" style="margin-bottom:12px">${d.crm_errors.map(esc).join("<br>")}</nv-callout>`:""}
+    ${d.metrika&&d.metrika.leads?`<div class="muted" style="font-size:12.5px;margin:0 0 8px">Метрика: визиты ${fmt(d.metrika.accounts||0)} РК · лидов Б24 связано с визитом ${fmt(d.metrika.matched||0)} из ${fmt(d.metrika.leads)} (${e2eP(d.metrika.leads?d.metrika.matched/d.metrika.leads*100:null)}) — у них известны площадка, устройство, город.</div>`:""}
     ${!crm?`<nv-callout tone="info" heading="Лиды Б24 не подключены" style="margin-bottom:12px">Оценки идут по конверсиям Директа (цель lead). Чтобы видеть качество лидов по креативам и ключам, выберите в проекте «Источник лидов Б24».</nv-callout>`:""}
-    <div class="muted" style="font-size:12.5px;margin:0 0 8px">Период: ${esc(d.date_from)} – ${esc(d.date_to)} · кампаний с показами: ${fmt(t.accounts||0)} · оценка креативов и кампаний по: <b>${esc(E2E_PRIM[prim])}</b></div>
+    <div class="muted" style="font-size:12.5px;margin:0 0 8px">Период: ${esc(d.date_from)} – ${esc(d.date_to)} · кампаний с показами: ${fmt(t.accounts||0)} · оценка креативов и кампаний по: <b>${esc(E2E_PRIM[prim])}</b>${d.progress&&d.progress.offline?` · данные из ночного сбора ${esc(new Date(d.progress.offline*1000).toLocaleString("ru-RU",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}))}, сегодняшний день — кнопкой «Обновить»`:""}</div>
     <div class="dash-g4">
       ${stat("Клики",fmt(t.c||0),`note="CTR ${e2eP(t.ctr)} · показов ${fmt(t.i||0)}"`)}
       ${stat("Конверсии Директа",fmt(t.conv||0),`note="CR ${e2eP(t.cr_conv)} · отказы ${e2eP(t.bounce)}" hint="Цели стратегии кампании (у нас lead) по данным Метрики в Директе"`)}
@@ -7777,10 +7786,10 @@ function e2eTab(host,d){
     host.innerHTML=`<div class="toolbar"><nv-segmented value="${esc(f)}" options="exclude:Исключить ${cnt("exclude")}|suspect:Подозрение ${cnt("suspect")}|keep:Хорошие ${cnt("keep")}|net:Все РСЯ|all:Все ${all.length}" data-chg="adsE2ePlF"></nv-segmented>
       <nv-button size="sm" variant="primary" icon="copy" data-act="adsE2eCopyPl" hint="Список для «Запрещённые площадки» в настройках кампании (до 1000 площадок)">Скопировать к исключению (${ex.length})</nv-button>
       <nv-button size="sm" variant="ghost" icon="download" data-act="adsE2eCsv" data-what="place">CSV</nv-button></div>
-      <div class="muted" style="font-size:12.5px;margin:6px 0">«Исключить» — при CR проекта здесь ожидалось ≥ 3 конверсий, а их 0 (вероятность случайности &lt; 5 %), или результат значимо ниже среднего и есть признак мусора. «Подозрение» — признаки мусора есть, но кликов пока мало: приложение, отказов ≥ 1,5× от среднего (${e2eP(bl.avg_bounce)}), CTR ≥ 3× медианы (${e2eP(bl.median_ctr)}) без конверсий. Конверсии здесь — из Директа: лиды Б24 к площадке не привязать (в UTM нет {source}).</div>
+      <div class="muted" style="font-size:12.5px;margin:6px 0">«Исключить» — при CR проекта здесь ожидалось ≥ 3 конверсий, а их 0 (вероятность случайности &lt; 5 %), или результат значимо ниже среднего и есть признак мусора. «Подозрение» — признаки мусора есть, но кликов пока мало: приложение, отказов ≥ 1,5× от среднего (${e2eP(bl.avg_bounce)}), CTR ≥ 3× медианы (${e2eP(bl.median_ctr)}) без конверсий. ${e2eMkNote(d)||"Конверсии здесь — из Директа: визитов Метрики нет, лиды Б24 к площадке не привязаны."} «Мусорные лиды» — с площадки пришло ≥ 3 лидов, и больше половины из них мусор.</div>
       <div style="overflow-x:auto"><nv-table id="e2e-pl" page-size="30"></nv-table></div>`;
     wireTable(host,"e2e-pl",e2eRows(rows,"pl"),[{key:"key",label:"Площадка",sort:true,render:t=>`<b>${esc(t.key)}</b>${(t.flags||[]).length?"<br>"+t.flags.map(x=>`<nv-badge tone="warning">${esc(E2E_FLAG[x]||x)}</nv-badge>`).join(" "):""}<br><span class="muted" style="font-size:12px">${t.network==="AD_NETWORK"?"РСЯ":"Поиск"} · в ${fmt(t.accounts)} РК</span>`},
-      ...e2eCols("conv",{noCrm:true}),e2eVcol(),{key:"verdict",label:"Решение",sort:true,render:t=>e2eBadge(E2E_PL,t.verdict)}]);
+      ...e2eCols(e2eVisitPrim(d)),e2eVcol(),{key:"verdict",label:"Решение",sort:true,render:t=>e2eBadge(E2E_PL,t.verdict)}]);
     return}
   if(E.tab==="kw"){
     const f=E.kwF||"crit";
@@ -7807,13 +7816,36 @@ function e2eTab(host,d){
     wireTable(host,"e2e-demo",e2eRows(D.concat(d.age||[]),"d"),[{key:"key",label:"Сегмент",sort:true},{key:"accounts",label:"РК",align:"right",sort:true,render:t=>e2eN(t.accounts)},...e2eCols("conv",{noCrm:true}),e2eVcol(),{key:"adjust",label:"Корректировка",align:"right",sort:true,render:t=>t.adjust==null?"—":`<b>${t.adjust>0?"+":""}${t.adjust}%</b>`}]);
     return}
   if(E.tab==="dev"){
-    host.innerHTML=`<nv-card heading="Устройства"><nv-table id="e2e-dev"></nv-table></nv-card><nv-card heading="Регионы" subtitle="Где находился человек. Корректировка — только при значимом отклонении." style="margin-top:12px"><nv-table id="e2e-reg" page-size="30"></nv-table></nv-card>`;
-    const cols=[{key:"key",label:"Сегмент",sort:true},{key:"accounts",label:"РК",align:"right",sort:true,render:t=>e2eN(t.accounts)},...e2eCols("conv",{noCrm:true}),e2eVcol(),{key:"adjust",label:"Корректировка",align:"right",sort:true,render:t=>t.adjust==null?"—":`<b>${t.adjust>0?"+":""}${t.adjust}%</b>`}];
+    host.innerHTML=`${e2eMkNote(d)?`<div class="muted" style="font-size:12.5px;margin-bottom:8px">${e2eMkNote(d)} Город лида — по визиту Метрики, регион Директа — где был человек; совпадают по названию города.</div>`:""}<nv-card heading="Устройства"><nv-table id="e2e-dev"></nv-table></nv-card><nv-card heading="Регионы" subtitle="Где находился человек. Корректировка — только при значимом отклонении." style="margin-top:12px"><nv-table id="e2e-reg" page-size="30"></nv-table></nv-card>`;
+    const cols=[{key:"key",label:"Сегмент",sort:true},{key:"accounts",label:"РК",align:"right",sort:true,render:t=>e2eN(t.accounts)},...e2eCols(e2eVisitPrim(d)),e2eVcol(),{key:"adjust",label:"Корректировка",align:"right",sort:true,render:t=>t.adjust==null?"—":`<b>${t.adjust>0?"+":""}${t.adjust}%</b>`}];
     wireTable(host,"e2e-dev",e2eRows(d.device,"v"),cols);wireTable(host,"e2e-reg",e2eRows(d.region,"r"),cols);
+    return}
+  if(E.tab==="ans"){
+    const A=d.answers||[],projs=[...new Set(A.map(a=>a.project_name||""))];
+    const lbl=x=>esc(String(x).replace(/[|:]/g," "));
+    const pi=Math.max(0,projs.indexOf(E.ansP)),pf=projs[pi]||"",rows=A.filter(a=>(a.project_name||"")===pf);
+    const qs=[...new Set(rows.map(a=>a.q))],qi=qs.indexOf(E.ansQ),qf=qi>=0?qs[qi]:"",list=rows.filter(a=>!qf||a.q===qf);
+    E._ansProjs=projs;E._ansQs=qs;
+    if(!A.length){host.innerHTML=`<nv-empty heading="Анкет нет" description="В комментариях лидов Б24 нет ответов вида «• Вопрос: ответ» (раздел ОТВЕТЫ квиза) — или у вопроса меньше 5 лидов."></nv-empty>`;return}
+    const p0=rows[0]||{};
+    host.innerHTML=`<div class="toolbar">${projs.length>1?`<nv-select value="${pi}" options="${projs.map((x,i)=>i+":"+lbl(x)).join("|")}" data-chg="adsE2eAnsP" style="min-width:260px"></nv-select>`:`<b>${esc(pf)}</b>`}
+      <nv-select value="${qi>=0?qi:""}" options="${[":Все вопросы"].concat(qs.map((q,i)=>i+":"+lbl(q))).join("|")}" data-chg="adsE2eAnsQ" style="min-width:220px"></nv-select>
+      <nv-button size="sm" variant="ghost" icon="download" data-act="adsE2eCsv" data-what="ans">CSV</nv-button></div>
+      <div class="muted" style="font-size:12.5px;margin:6px 0">Что человек ответил в квизе (комментарий лида Б24) и чем лид закончился. Вопросы у каждого проекта свои. По проекту: квалифицированных ${e2eP(p0.proj_qual_rate)}, мусора ${e2eP(p0.proj_junk_rate)}. «Квал.» — факт / ожидание (лиды с ответом × доля квалифицированных по проекту); «Мусор» — значимо ли больше мусора, чем в среднем. Ответы с плохой оценкой — кандидаты в фильтр квиза или в ветку «не наш случай»; с хорошей — в тексты объявлений.</div>
+      <div style="overflow-x:auto"><nv-table id="e2e-ans" page-size="40"></nv-table></div>`;
+    wireTable(host,"e2e-ans",list.map((a,i)=>({id:"a"+i,...a,_idx:a.v.idx,_j:a.v_junk.idx})),[
+      {key:"a",label:"Ответ",sort:true,render:a=>`<b>${esc(a.a)}</b><br><span class="muted" style="font-size:12px">${esc(a.q)}</span>`},
+      {key:"leads",label:"Лидов",align:"right",sort:true,render:a=>`${fmt(a.leads)}<br><span class="muted" style="font-size:12px">${e2eP(a.share)} ответов</span>`},
+      {key:"qual",label:"Квал. / ожид.",align:"right",sort:true,render:a=>`${e2eExp(a.qual,a.exp_qual)}<br><span class="muted" style="font-size:12px">${e2eP(a.qual_rate)}</span>`},
+      {key:"junk_rate",label:"Мусор",align:"right",sort:true,render:a=>`<span style="color:${a.v_junk.code==="good"||a.v_junk.code==="promising"?"var(--bad)":"inherit"}">${e2eP(a.junk_rate)}</span><br><span class="muted" style="font-size:12px">${fmt(a.junk)} лид.</span>`},
+      {key:"deals",label:"Договоры",align:"right",sort:true,render:a=>a.deals?`<b>${fmt(a.won)}</b> <span class="muted">из ${fmt(a.deals)}</span>`:"0"},
+      {key:"_idx",label:"Качество",sort:true,render:a=>e2eVerdict(a.v)},
+      {key:"_j",label:"Мусор vs среднее",sort:true,render:a=>a.v_junk.code==="few"?'<span class="muted">мало данных</span>':`<nv-badge tone="${a.v_junk.code==="good"||a.v_junk.code==="promising"?"danger":a.v_junk.code==="bad"||a.v_junk.code==="weak"?"success":"neutral"}">${a.v_junk.code==="good"?"значимо больше":a.v_junk.code==="promising"?"больше":a.v_junk.code==="bad"?"значимо меньше":a.v_junk.code==="weak"?"меньше":"как в среднем"}</nv-badge>`}]);
     return}
   if(E.tab==="camp"){
     host.innerHTML=`<div class="toolbar"><nv-button size="sm" variant="ghost" icon="download" data-act="adsE2eCsv" data-what="camp">CSV</nv-button></div><div style="overflow-x:auto"><nv-table id="e2e-camp" page-size="30" clickable></nv-table></div>`;
-    wireTable(host,"e2e-camp",(d.campaigns||[]).map(t=>({...t,id:String(t.account_id),_idx:t.v.idx})),[{key:"pool_login",label:"Кампания",sort:true,render:t=>`<b>${esc(t.pool_login||"")}</b><br><span class="muted" style="font-size:12px">${esc(t.project_name||"")} · ${esc(String(t.campaign_id))}</span>`},...e2eCols(prim),e2eVcol(),{key:"verdict",label:"Решение",sort:true,render:t=>e2eBadge(E2E_CA,t.verdict)}],
+    wireTable(host,"e2e-camp",(d.campaigns||[]).map(t=>({...t,id:String(t.account_id),_idx:t.v.idx})),[{key:"pool_login",label:"Кампания",sort:true,render:t=>`<b>${esc(t.pool_login||"")}</b><br><span class="muted" style="font-size:12px">${esc(t.project_name||"")} · ${esc(String(t.campaign_id))}</span>${t.goal_broken?`<br><nv-badge tone="danger">цель lead не срабатывает</nv-badge>`:""}`},...e2eCols(prim),
+      {key:"mk_visits",label:"Метрика",align:"right",sort:true,render:t=>!t.mk?'<span class="muted">—</span>':`<div style="min-width:150px;white-space:nowrap">${fmt(t.mk_visits||0)} виз.<br><span class="muted" style="font-size:12px">цель lead: ${t.mk_lead_hits==null?"—":fmt(t.mk_lead_hits)}<br>связано лидов: ${fmt(t.matched||0)}</span></div>`},e2eVcol(),{key:"verdict",label:"Решение",sort:true,render:t=>e2eBadge(E2E_CA,t.verdict)}],
       row=>{const pr=(S.ads.projects||[]).find(x=>x.id===row.project_id)||{id:row.project_id,name:row.project_name};openProjectPanel(pr)});
     return}
   host.innerHTML=E2E_HOW;
@@ -7839,6 +7871,11 @@ const E2E_HOW=`<div style="max-width:860px;line-height:1.55">
 <li><b>Подозрительная площадка</b> — мобильное приложение, отказы ≥ 1,5× среднего по РСЯ (и ≥ 45 %), CTR ≥ 3× медианы без конверсий (случайные клики).</li></ul>
 <h3 style="margin:14px 0 6px">Остальные метрики</h3>
 <p>CTR = клики / показы. CR = конверсии / клики. Лидов на 1000 показов = лиды / показы × 1000 — сравнивает креативы РСЯ, где цена клика разная. Цена лида = расход / лиды; цена квал. лида = расход / квал. лиды. % мусора = мусорные / все лиды Б24. ROMI = (сумма успешных сделок − расход) / расход. Отказы = отказы / визиты Метрики.</p>
+<h3 style="margin:14px 0 6px">Метрика: лид ↔ визит</h3>
+<p>У каждой РК свой счётчик Метрики; визиты берём из Logs API токеном аккаунта пула (по дням, закрытые дни не перекачиваются). Yclid Метрика в логах не хранит, поэтому лид Б24 связывается с визитом так: 1) по ClientID из комментария лида — точно; 2) по достижению цели в пределах ± 2 минут от создания лида — почти точно (на проверке совпали 28 из 35 лидов); 3) по последнему визиту из этой РК за 20 минут до лида — приблизительно. Из визита лиду достаются площадка, устройство, город и условие показа. В срезах по визиту ожидание лидов = клики × (связанные лиды / клики проекта), вердикт — худший из двух сигналов: конверсии Директа и лиды Б24. Пол и возраст Метрика по визиту не отдаёт — там остаются конверсии Директа.</p>
+<p><b>«Цель lead не срабатывает»</b> — в Б24 от РК ≥ 3 лидов, а в Метрике цели lead нет или у неё 0 достижений. При оплате за конверсии Директ тогда не видит результата и не обучается.</p>
+<h3 style="margin:14px 0 6px">Анкеты</h3>
+<p>Ответы квиза из комментария лида («• Вопрос: ответ» в разделе ОТВЕТЫ). Для каждого ответа: квалифицированные — факт против ожидания (лиды с ответом × доля квалифицированных по проекту), мусор — так же против доли мусора проекта. Считается внутри проекта, вопросы с числом лидов меньше 5 не показываются.</p>
 <h3 style="margin:14px 0 6px">Склейка одинакового из разных РК</h3>
 <p>Креатив с полностью одинаковыми заголовком, текстом и картинкой, запущенный в нескольких РК (в одном или разных запусках и проектах из фильтра), — одна строка: показы, клики, конверсии и лиды суммируются, ожидание λ — сумма ожиданий каждой РК по CR её проекта, поэтому вердикт честный и при разных нишах. Так же склеиваются заголовки, тексты, картинки, связки «заголовок + текст», площадки, пол × возраст, устройства, регионы (по всем РК) и ключевые фразы (внутри проекта). <b>Согласованность</b> — в скольких РК креатив сам по себе выше ожидания: «выше в 5 из 6» надёжнее, чем тот же суммарный индекс, вытянутый одной РК.</p>
 <p class="muted">Совет: смотрите период, где у кампаний набралось хотя бы 3 / CR кликов; при сравнении креативов учитывайте, что сегодняшний день неполный, а лиды Б24 доезжают с задержкой.</p></div>`;
@@ -7847,6 +7884,8 @@ N.acts.adsE2eTab=(a,d)=>{e2eState().tab=d.tab;N.refreshIf("ads-report")};
 N.chg.adsE2eTab=v=>{e2eState().tab=v;N.refreshIf("ads-report")};
 N.chg.adsE2eSub=v=>{e2eState().sub=v;N.refreshIf("ads-report")};
 N.chg.adsE2eRkF=v=>{e2eState().rkF=v;N.refreshIf("ads-report")};
+N.chg.adsE2eAnsP=v=>{const E=e2eState();E.ansP=(E._ansProjs||[])[+v]||"";E.ansQ="";N.refreshIf("ads-report")};
+N.chg.adsE2eAnsQ=v=>{const E=e2eState();E.ansQ=v===""?"":(E._ansQs||[])[+v]||"";N.refreshIf("ads-report")};
 N.acts.adsE2eGlue=(a,ds)=>{const E=e2eState(),g=new Set(e2eGlue());g.has(ds.f)?g.delete(ds.f):g.add(ds.f);
   if(!g.size){toast("Нужно хотя бы одно поле",{tone:"warning"});g.add(ds.f)}E.glue=[...g];E.sub="glue";N.refreshIf("ads-report")};
 N.chg.adsE2ePlF=v=>{e2eState().plF=v;N.refreshIf("ads-report")};
@@ -7861,6 +7900,7 @@ N.acts.adsE2eCsv=(a,ds)=>{const d=e2eState().data;if(!d)return;const w=ds.what;
       [["title","Заголовок"],["text","Описание"],["image","Картинка"],["accounts","РК"],["titles","Вариантов заголовка"],["texts","Вариантов описания"],["images","Вариантов картинки"],["rk_above","РК выше ожидания"],["rk_up","РК значимо лучше"],["rk_down","РК значимо хуже"],[r=>(r.camps||[]).map(x=>x.pool_login||x.campaign_id).join(", ")||r.pool_login,"Список РК"],...E2E_CSV_BASE]);}
   else if(w==="place")e2eCsv("площадки",d.placements||[],[["key","Площадка"],["network","Сеть"],[r=>(r.flags||[]).join(","),"Признаки"],["verdict","Решение"],...E2E_CSV_BASE]);
   else if(w==="kw")e2eCsv("ключи",(d.criteria||[]).map(x=>({...x,kind:"условие"})).concat((d.new_keywords||[]).map(x=>({...x,kind:"добавить"})),(d.minus_queries||[]).map(x=>({...x,kind:"минус-запрос"}))),[["kind","Тип"],["key","Фраза"],["project_name","Проект"],...E2E_CSV_BASE]);
+  else if(w==="ans")e2eCsv("анкеты",d.answers||[],[["project_name","Проект"],["q","Вопрос"],["a","Ответ"],["leads","Лидов"],["share","Доля ответов %"],["qual","Квал."],["exp_qual","Ожидалось квал."],["qual_rate","Квал. %"],["junk","Мусор"],["junk_rate","Мусор %"],["deals","Договоры"],["won","Успешные"],[r=>r.v.code,"Качество"],[r=>r.v.idx,"Индекс"],[r=>r.v_junk.code,"Мусор vs среднее"]]);
   else if(w==="camp")e2eCsv("кампании",d.campaigns||[],[["pool_login","Аккаунт"],["campaign_id","Кампания"],["project_name","Проект"],["verdict","Решение"],...E2E_CSV_BASE]);
 };
 /* ---------- Сервис «ВКонтакте» (19.11.2026): площадки VK, мониторинг стен; реклама VK живёт в Разведке ---------- */
