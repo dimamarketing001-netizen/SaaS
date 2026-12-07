@@ -7728,7 +7728,7 @@ function e2eAfter(root){
     act(A.new_keywords,"поисковых запросов с конверсиями — добавить ключами","kw","success"),
     act(A.pause_criteria,"условий показа хуже среднего","kw","warning"),
     act(A.demo_adjust,"корректировок ставок по полу и возрасту","demo","info")].join("");
-  const tabs=`sum:Сводка|cr:Креативы:${((d.glue||{})["image+title+text"]||d.creatives||[]).length}|place:Площадки:${d.placements_total||0}|kw:Ключи и запросы|demo:Пол и возраст|dev:Устройства и регионы|ans:Анкеты:${(d.answers||[]).length}|camp:Кампании:${(d.campaigns||[]).length}|how:Как считаем`;
+  const tabs=`sum:Сводка|cr:Креативы:${((d.glue||{})["image+title+text"]||d.creatives||[]).length}|place:Площадки:${d.placements_total||0}|kw:Ключи и запросы|demo:Пол и возраст|dev:Устройства и регионы|dom:Домены:${((d.domains||{}).hosts||[]).length}|ans:Анкеты:${(d.answers||[]).length}|camp:Кампании:${(d.campaigns||[]).length}|how:Как считаем`;
   el.innerHTML=`${prog}
     ${errs.length?`<nv-callout tone="warning" heading="Часть отчётов Директа и Метрики не построилась (${(d.progress&&d.progress.errors_total)||errs.length})" style="margin-bottom:12px">${errs.slice(0,3).map(x=>esc(String(x).slice(0,180))).join("<br>")}${((d.progress&&d.progress.errors_total)||errs.length)>3?"<br>…и ещё "+(((d.progress&&d.progress.errors_total)||errs.length)-3):""}<br>Нажмите «Обновить» позже — готовые отчёты возьмутся из кэша.</nv-callout>`:""}
     ${(d.crm_errors||[]).length?`<nv-callout tone="warning" heading="Б24" style="margin-bottom:12px">${d.crm_errors.map(esc).join("<br>")}</nv-callout>`:""}
@@ -7819,6 +7819,55 @@ function e2eTab(host,d){
     const cols=[{key:"key",label:"Сегмент",sort:true},{key:"accounts",label:"РК",align:"right",sort:true,render:t=>e2eN(t.accounts)},...e2eCols(e2eVisitPrim(d)),e2eVcol(),{key:"adjust",label:"Корректировка",align:"right",sort:true,render:t=>t.adjust==null?"—":`<b>${t.adjust>0?"+":""}${t.adjust}%</b>`}];
     wireTable(host,"e2e-dev",e2eRows(d.device,"v"),cols);wireTable(host,"e2e-reg",e2eRows(d.region,"r"),cols);
     return}
+  if(E.tab==="dom"){
+    const D=d.domains||{},T={};(D.types||[]).forEach(t=>T[t.key]=t);const R=T["домен"],S=T["поддомен"],ts=D.tests||{};
+    if(!(D.hosts||[]).length){host.innerHTML=`<nv-empty heading="Нет доменов" description="Ссылки объявлений ещё не скачаны — нажмите «Обновить» или дождитесь ночного сбора."></nv-empty>`;return}
+    const ps=p=>p<0.001?"p<0,001":"p="+Number(p).toLocaleString("ru-RU"),pv=p=>p==null?"":p<0.05?`<span style="color:var(--ok)">значимо (${ps(p)})</span>`:`<span class="muted">может быть случайностью (${ps(p)})</span>`;
+    const ratio=(a,b)=>a!=null&&b?Number(a/b).toLocaleString("ru-RU",{maximumFractionDigits:2})+"×":"—";
+    const metric=(lbl,k,fmtf,p)=>`<tr><td>${lbl}</td><td class="r"><b>${R?fmtf(R[k]):"—"}</b></td><td class="r"><b>${S?fmtf(S[k]):"—"}</b></td><td class="r">${R&&S?ratio(R[k],S[k]):"—"}</td><td>${p!==undefined?pv(p):""}</td></tr>`;
+    const n0=v=>v==null?"—":fmt(v),n1=v=>v==null?"—":Number(v).toLocaleString("ru-RU",{maximumFractionDigits:1});
+    /* вывод: держится ли разница на одинаковых креативах */
+    /* для вывода — сравнение с наибольшим объёмом на обеих сторонах (меньшая из сторон по кликам) */
+    const same=(D.same||[]).slice().sort((a,b)=>Math.min(b.root.c,b.sub.c)-Math.min(a.root.c,a.sub.c)),best=same[0];
+    let verdict="";
+    if(R&&S&&best){const ovCtr=R.ctr/S.ctr,ovCr=R.cr_lead&&S.cr_lead?R.cr_lead/S.cr_lead:null,sc=best.root.ctr&&best.sub.ctr?best.root.ctr/best.sub.ctr:null,scr=best.root.cr_lead&&best.sub.cr_lead?best.root.cr_lead/best.sub.cr_lead:null;
+      const domEff=best.ctr_p!=null&&best.ctr_p<0.05&&sc>1,credEff=ts.ctr_p!=null&&ts.ctr_p<0.05&&(best.ctr_p==null||best.ctr_p>=0.05);
+      verdict=`<nv-callout tone="${domEff?"info":credEff?"warning":"neutral"}" heading="${domEff?"Разница держится и на одинаковых креативах — похоже на эффект домена":credEff?"На одинаковых креативах разница исчезает — дело скорее в креативах":"Однозначного вывода нет"}" style="margin-bottom:12px">
+        В целом домен против поддоменов: CTR ×${n1(ovCtr)}${ovCr?`, CR в лид ×${n1(ovCr)}`:""}. На одинаковых креативах (склейка «${esc(best.glue.split("+").map(f=>E2E_GLUE[f]).join(" + "))}», ${fmt(best.groups)} общих): CTR ×${n1(sc)} (${best.ctr_p==null?"мало данных":best.ctr_p<0.05?"значимо":"незначимо"})${scr?`, CR ×${n1(scr)} (${best.cr_p==null?"мало данных":best.cr_p<0.05?"значимо":"незначимо"})`:""}.
+        Учтите и другое, что отличает запуски: дата и сезон, проект, ставки/CRR. Сравнивайте внутри одной ниши — выберите в фильтре проекты одной ниши (например, все партии «БФЛ (МЮ)»); первая неделя — ниже.</nv-callout>`}
+    host.innerHTML=`${verdict}<div class="muted" style="font-size:12.5px;margin-bottom:8px">Домен РК — из ссылки объявления. «Домен» — сайт на корне домена (мойюрист24.рф), «поддомен» — сайт на поддомене (pension.zakon-033.ru). «Первая неделя» — 7 дней от создания РК, только РК, у которых неделя целиком в выбранном периоде: так сравниваются одинаковые отрезки жизни. p — z-тест двух долей: < 0,05 — разница не случайна.</div>
+      <div style="overflow-x:auto"><table class="tb"><thead><tr><th></th><th class="r">Домен</th><th class="r">Поддомен</th><th class="r">Домен / поддомен</th><th>Значимость</th></tr></thead><tbody>
+      ${metric("Сайтов","hosts",n0)}${metric("РК","rk",n0)}
+      ${metric("Показов на РК","i_rk",n0)}${metric("Кликов на РК","c_rk",n1)}${metric("Лидов на РК","leads_rk",n1)}
+      ${metric("Показов на день работы РК","i_day",n0)}${metric("Лидов на день работы РК","leads_day",n1)}
+      ${metric("CTR, %","ctr",n1,ts.ctr_p)}${metric("CR клик → лид Б24, %","cr_lead",n1,ts.cr_p)}${metric("Доля квалифицированных, %","qual_rate",n1)}${metric("Доля мусора, %","junk_rate",n1)}
+      <tr><td colspan="5"><b>Первая неделя после запуска</b></td></tr>
+      ${metric("РК с полной первой неделей","fw_rk",n0)}${metric("Показов на РК за неделю","fw_i_rk",n0)}${metric("Кликов на РК за неделю","fw_c_rk",n1)}${metric("Лидов на РК за неделю","fw_leads_rk",n1)}
+      ${metric("CTR первой недели, %","fw_ctr",n1,ts.fw_ctr_p)}${metric("CR первой недели, %","fw_cr",n1,ts.fw_cr_p)}
+      </tbody></table></div>
+      <h3 style="margin:16px 0 6px">Те же креативы на домене и на поддоменах</h3>
+      <div class="muted" style="font-size:12.5px;margin-bottom:6px">Берутся только креативы (или их элементы), которые крутились и на домене, и на поддомене. Если на них домен всё равно лучше — влияет домен; если разница пропадает — первая партия выиграла за счёт связок.</div>
+      <div style="overflow-x:auto"><nv-table id="e2e-same"></nv-table></div>
+      <h3 style="margin:16px 0 6px">Сайты</h3><div style="overflow-x:auto"><nv-table id="e2e-hosts" page-size="30"></nv-table></div>
+      <h3 style="margin:16px 0 6px">РК по сайтам</h3><div class="toolbar"><nv-button size="sm" variant="ghost" icon="download" data-act="adsE2eCsv" data-what="dom">CSV</nv-button></div><div style="overflow-x:auto"><nv-table id="e2e-dom-rk" page-size="30"></nv-table></div>`;
+    const side=(x,k,f)=>x?f(x[k]):"—";
+    wireTable(host,"e2e-same",same.map((x,i)=>({id:"s"+i,...x})),[{key:"glue",label:"Одинаковые",render:x=>esc(x.glue.split("+").map(f=>E2E_GLUE[f]).join(" + "))},{key:"groups",label:"Общих",align:"right"},
+      {key:"rk",label:"РК дом. / подд.",align:"right",render:x=>`${fmt(x.root.rk)} / ${fmt(x.sub.rk)}`},
+      {key:"irk",label:"Показов на РК",align:"right",render:x=>`${n0(x.root.i_rk)} / ${n0(x.sub.i_rk)}`},
+      {key:"ctr",label:"CTR дом. / подд.",align:"right",render:x=>`${side(x.root,"ctr",e2eP)} / ${side(x.sub,"ctr",e2eP)}<br>${pv(x.ctr_p)}`},
+      {key:"cr",label:"CR в лид дом. / подд.",align:"right",render:x=>`${side(x.root,"cr_lead",e2eP)} / ${side(x.sub,"cr_lead",e2eP)}<br>${pv(x.cr_p)}`},
+      {key:"leads",label:"Лиды дом. / подд.",align:"right",render:x=>`${fmt(x.root.leads)} / ${fmt(x.sub.leads)}`}]);
+    wireTable(host,"e2e-hosts",(D.hosts||[]).map((x,i)=>({id:"h"+i,...x})),[{key:"label",label:"Сайт",sort:true,render:x=>`<b>${esc(x.label)}</b><br><span class="muted" style="font-size:12px">${esc(x.type)} · ${esc((x.projects||[]).join(", "))}</span>`},
+      {key:"launch_from",label:"Запуски",sort:true,render:x=>x.launch_from?esc(x.launch_from===x.launch_to?x.launch_from:x.launch_from+" – "+x.launch_to):"—"},
+      {key:"rk",label:"РК",align:"right",sort:true},{key:"i",label:"Показы",align:"right",sort:true,render:x=>fmt(x.i)},{key:"i_rk",label:"На РК",align:"right",sort:true,render:x=>n0(x.i_rk)},
+      {key:"c",label:"Клики",align:"right",sort:true,render:x=>fmt(x.c)},{key:"ctr",label:"CTR",align:"right",sort:true,render:x=>e2eP(x.ctr)},
+      {key:"leads",label:"Лиды",align:"right",sort:true,render:x=>`${fmt(x.leads)}<br><span class="muted" style="font-size:12px">${n1(x.leads_rk)} на РК</span>`},{key:"cr_lead",label:"CR",align:"right",sort:true,render:x=>e2eP(x.cr_lead)},
+      {key:"fw_leads_rk",label:"1-я неделя: показы / лиды на РК",align:"right",sort:true,render:x=>x.fw_rk?`${n0(x.fw_i_rk)} / ${n1(x.fw_leads_rk)}<br><span class="muted" style="font-size:12px">${fmt(x.fw_rk)} РК</span>`:"—"}]);
+    wireTable(host,"e2e-dom-rk",(D.rk||[]).map((x,i)=>({id:"r"+i,...x})),[{key:"label",label:"Сайт / РК",sort:true,render:x=>`<b>${esc(x.label)}</b><br><span class="muted" style="font-size:12px">${esc(x.pool_login||"")} · ${esc(x.project_name||"")}</span>`},
+      {key:"launch",label:"Запуск",sort:true},{key:"days",label:"Дней с показами",align:"right",sort:true},
+      {key:"i",label:"Показы",align:"right",sort:true,render:x=>fmt(x.i)},{key:"c",label:"Клики",align:"right",sort:true,render:x=>fmt(x.c)},{key:"leads",label:"Лиды",align:"right",sort:true},
+      {key:"fw_i",label:"1-я неделя: показы / клики / лиды",align:"right",sort:true,render:x=>`${fmt(x.fw_i)} / ${fmt(x.fw_c)} / ${fmt(x.fw_leads)}${x.fw_full?"":'<br><span class="muted" style="font-size:12px">неделя не целиком в периоде</span>'}`}]);
+    return}
   if(E.tab==="ans"){
     const A=d.answers||[],projs=[...new Set(A.map(a=>a.project_name||""))];
     const lbl=x=>esc(String(x).replace(/[|:]/g," "));
@@ -7898,6 +7947,7 @@ N.acts.adsE2eCsv=(a,ds)=>{const d=e2eState().data;if(!d)return;const w=ds.what;
       [["title","Заголовок"],["text","Описание"],["image","Картинка"],["accounts","РК"],["titles","Вариантов заголовка"],["texts","Вариантов описания"],["images","Вариантов картинки"],["rk_above","РК выше ожидания"],["rk_up","РК значимо лучше"],["rk_down","РК значимо хуже"],[r=>(r.camps||[]).map(x=>x.pool_login||x.campaign_id).join(", ")||r.pool_login,"Список РК"],...E2E_CSV_BASE]);}
   else if(w==="place")e2eCsv("площадки",d.placements||[],[["key","Площадка"],["network","Сеть"],[r=>(r.flags||[]).join(","),"Признаки"],["verdict","Решение"],...E2E_CSV_BASE]);
   else if(w==="kw")e2eCsv("ключи",(d.criteria||[]).map(x=>({...x,kind:"условие"})).concat((d.new_keywords||[]).map(x=>({...x,kind:"добавить"})),(d.minus_queries||[]).map(x=>({...x,kind:"минус-запрос"}))),[["kind","Тип"],["key","Фраза"],["project_name","Проект"],...E2E_CSV_BASE]);
+  else if(w==="dom")e2eCsv("домены-рк",(d.domains||{}).rk||[],[["label","Сайт"],["type","Тип"],["pool_login","Аккаунт"],["campaign_id","Кампания"],["project_name","Проект"],["launch","Запуск"],["days","Дней с показами"],["i","Показы"],["c","Клики"],["conv","Конв. Директа"],["leads","Лиды"],["qual","Квал."],["junk","Мусор"],["fw_full","Неделя целиком"],["fw_i","1-я неделя показы"],["fw_c","1-я неделя клики"],["fw_leads","1-я неделя лиды"],["fw_qual","1-я неделя квал."]]);
   else if(w==="ans")e2eCsv("анкеты",d.answers||[],[["project_name","Проект"],["q","Вопрос"],["a","Ответ"],["leads","Лидов"],["share","Доля ответов %"],["qual","Квал."],["exp_qual","Ожидалось квал."],["qual_rate","Квал. %"],["junk","Мусор"],["junk_rate","Мусор %"],["deals","Договоры"],["won","Успешные"],[r=>r.v.code,"Качество"],[r=>r.v.idx,"Индекс"],[r=>r.v_junk.code,"Мусор vs среднее"]]);
   else if(w==="camp")e2eCsv("кампании",d.campaigns||[],[["pool_login","Аккаунт"],["campaign_id","Кампания"],["project_name","Проект"],["verdict","Решение"],...E2E_CSV_BASE]);
 };
