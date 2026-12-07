@@ -7485,7 +7485,7 @@ report(){
   <div class="toolbar"><nv-filter-select label="Проекты" value="${esc(r.projects)}" options="${esc(projOpts)}" placeholder="Все проекты" min-width="280" exclude data-chg="adsRepProjects"></nv-filter-select>
     <nv-date-range label="Период" presets="7:7 дней|30:30 дней|90:90 дней|365:Год" value="${esc(r.period||"30")}" data-chg="adsRepPeriod"></nv-date-range>
     ${e2e?"":`<nv-input label="Порог «больше»" type="number" value="${esc(String(r.threshold))}" style="max-width:150px" data-chg="adsRepThreshold"></nv-input>`}
-    ${e2e?`<nv-button icon="refresh-cw" data-act="adsE2eLoad" hint="Заново построить отчёты Директа и перечитать лиды Б24 (кэш: 3 часа для свежих периодов)">Обновить</nv-button>`:`<nv-button icon="refresh-cw" data-act="adsRepLoad" hint="Заново спросить Click.ru и Директ, включая статусы">Обновить</nv-button>`}</div>
+    ${e2e?`<nv-button icon="refresh-cw" data-act="adsE2eLoad" hint="Заново построить отчёты Директа и перечитать лиды Б24 (свежие дни кэшируются на 6 часов)">Обновить</nv-button>`:`<nv-button icon="refresh-cw" data-act="adsRepLoad" hint="Заново спросить Click.ru и Директ, включая статусы">Обновить</nv-button>`}</div>
   <div id="ads-rep-res">${!e2e&&r.loading&&!d?'<nv-skeleton count="6"></nv-skeleton>':""}</div>`,
   after(root){
     if(e2e){e2eAfter(root);return}
@@ -7766,7 +7766,7 @@ function e2eTab(host,d){
       <nv-button size="sm" variant="ghost" icon="download" data-act="adsE2eCsv" data-what="kw">CSV</nv-button></div>
       <div class="muted" style="font-size:12.5px;margin:6px 0">${{crit:"Ключевые фразы и автотаргетинг. Лиды Б24 привязаны по utm_term={keyword}. «Остановить» — ожидалось ≥ 3, получено 0 или значимо меньше.",
         new:"Поисковые запросы (ЕПК крутится и на поиске), которые приносят конверсии, но не заведены ключами. Добавьте их отдельной группой — так ими можно управлять.",
-        minus:"Слова, которые встречаются только в запросах без конверсий, и кликов по ним набралось столько, что при CR проекта ожидалось ≥ 3 конверсий (или значимо меньше). Слова из ваших ключей сюда не попадают.",
+        minus:"Слова, которые встречаются только в запросах без конверсий, и кликов по ним набралось столько, что при CR проекта ожидалось ≥ 3 конверсий (или значимо меньше). Слова из ваших ключей сюда не попадают. Это кандидаты: перед добавлением проверьте примеры — слово может быть частью целевых запросов.",
         mq:"Отдельные запросы без конверсий при ожидании ≥ 3. Добавляйте минус-фразой, если слово целиком минусовать нельзя."}[f]} Всего запросов с кликами: ${fmt(d.queries_total||0)}.</div>
       <div style="overflow-x:auto"><nv-table id="e2e-kw" page-size="30"></nv-table></div>`;
     if(f==="crit")wireTable(host,"e2e-kw",e2eRows(d.criteria,"k"),[{key:"key",label:"Условие",sort:true,render:t=>`<b>${esc(t.type==="AUTOTARGETING"?"Автотаргетинг":t.key)}</b><br><span class="muted" style="font-size:12px">${esc(t.type)} · ${esc(t.project_name||"")}</span>`},...e2eCols(crm?"lead":"conv",{noCrm:false}),e2eVcol(),{key:"verdict",label:"Решение",sort:true,render:t=>e2eBadge(E2E_CR,t.verdict)}]);
