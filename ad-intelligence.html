@@ -7680,6 +7680,13 @@ function e2eRows(list,pref){return (list||[]).map((t,i)=>({id:pref+i,...t,_idx:(
 function e2eCreativeCell(t,sub){
   const img=t.preview?`<img src="${esc(t.preview)}" alt="" loading="lazy" style="width:56px;height:56px;border-radius:8px;object-fit:cover;flex-shrink:0">`:`<span style="width:56px;height:56px;border-radius:8px;background:var(--surface-2);display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;color:var(--ink-3)">${ic("type",18)}</span>`;
   return `<div class="row" style="gap:10px;align-items:flex-start;min-width:300px;max-width:440px">${img}<div style="min-width:0"><div class="cell-t" style="white-space:normal">${esc(t.title||"Без заголовка")}</div><div class="cell-s" style="white-space:normal">${esc((t.text||"").slice(0,160))}</div>${sub?`<div class="muted" style="font-size:12px;margin-top:2px">${sub}</div>`:""}</div></div>`}
+/* раскладка склеенного креатива по РК: держится ли результат в каждой кампании или его делает одна */
+function e2eRkCell(t,prim){if(t.accounts==null)return "—";const n=t.accounts,cs=t.camps||[];
+  const head=`<b>${fmt(n)}</b> РК${t.images>1?`<br><span class="muted" style="font-size:12px">картинок ${fmt(t.images)}</span>`:""}${n>1?`<br><span class="muted" style="font-size:12px" title="Сколько РК выше ожидания (индекс > 1) · значимо лучше · значимо хуже">↑${fmt(t.rk_above||0)} из ${fmt(n)}${t.rk_up?" · лучше "+fmt(t.rk_up):""}${t.rk_down?" · хуже "+fmt(t.rk_down):""}</span>`:""}`;
+  if(n<2||!cs.length)return `<div style="min-width:120px;white-space:nowrap">${head}</div>`;
+  const res=x=>prim==="qual"?x.qual:prim==="lead"?x.leads:x.conv;
+  return `<div style="min-width:120px;white-space:nowrap">${head}</div><details style="margin-top:4px"><summary class="muted" style="font-size:12px;cursor:pointer">по РК</summary><table class="tb" style="font-size:12px;margin-top:4px"><thead><tr><th>РК</th><th class="r">Кл.</th><th class="r">CTR</th><th class="r">${prim==="qual"?"Квал.":prim==="lead"?"Лиды":"Конв."}</th><th class="r">Инд.</th></tr></thead><tbody>${cs.map(x=>{const [,tone]=E2E_V[x.code]||["","neutral"];
+    return `<tr><td style="white-space:nowrap">${esc(x.pool_login||String(x.campaign_id))}<br><span class="muted">${esc(x.project_name||"")}</span></td><td class="r">${fmt(x.c)}</td><td class="r">${e2eP(x.ctr)}</td><td class="r">${fmt(res(x))}</td><td class="r"><nv-badge tone="${tone}">×${Number(x.idx).toLocaleString("ru-RU")}</nv-badge></td></tr>`}).join("")}</tbody></table>${t.accounts>cs.length?`<div class="muted" style="font-size:12px">показаны ${cs.length} РК с наибольшим числом кликов</div>`:""}</details>`}
 function e2eAfter(root){
   const E=e2eState(),r=S.ads.rep,el=root.querySelector("#ads-rep-res");if(!el)return;
   if(!E.data&&!E.loading){loadE2e();return}
@@ -7737,14 +7744,18 @@ function e2eTab(host,d){
     wireTable(host,"e2e-gen",e2eRows(d.gender,"g"),[{key:"key",label:"Пол"},{key:"c",label:"Клики",align:"right",render:t=>e2eN(t.c)},{key:"conv",label:"Конв. / ожид.",align:"right",render:t=>e2eExp(t.conv,t.exp_conv)},e2eVcol(),{key:"adjust",label:"Корректировка",align:"right",render:t=>t.adjust==null?"—":(t.adjust>0?"+":"")+t.adjust+"%"}]);
     return}
   if(E.tab==="cr"){
-    const sub=E.sub||"cr",lists={cr:d.creatives,ads:d.ads,title:d.titles,text:d.texts,img:d.images};
-    const list=lists[sub]||[],top=(d.creatives||[]).filter(t=>t.v&&(t.v.code==="good"||t.v.code==="promising")).slice(0,6);
-    host.innerHTML=`${top.length&&sub==="cr"?`<div class="muted" style="font-size:12.5px;margin-bottom:6px"><b>Топ креативов</b> — выше среднего по «${esc(E2E_PRIM[prim])}» с учётом объёма (сглаженный индекс)</div><div class="grid g3" style="margin-bottom:14px">${top.map((t,i)=>`<nv-card>${e2eCreativeCell(t,`#${i+1} · ${fmt(t.c)} кл. · ${fmt(prim==="conv"?t.conv:prim==="qual"?t.qual:t.leads)} ${prim==="qual"?"квал.":"лид."}`)}<div style="margin-top:8px">${e2eVerdict(t.v)}</div></nv-card>`).join("")}</div>`:""}
-      <div class="toolbar"><nv-segmented value="${esc(sub)}" options="cr:Креативы (склеены по тексту и картинке)|ads:Объявления|title:Заголовки|text:Тексты|img:Картинки" data-chg="adsE2eSub"></nv-segmented>
+    const sub=E.sub||"cr",lists={cr:d.creatives,copy:d.copies,ads:d.ads,title:d.titles,text:d.texts,img:d.images};
+    const rkF=sub==="ads"?"all":(E.rkF||"all"),multi=t=>(t.accounts||0)>=2;
+    const list=(lists[sub]||[]).filter(t=>rkF==="all"||multi(t)),top=(d.creatives||[]).filter(t=>t.v&&(t.v.code==="good"||t.v.code==="promising")&&(rkF==="all"||multi(t))).slice(0,6);
+    const nMulti=(lists[sub]||[]).filter(multi).length;
+    host.innerHTML=`${top.length&&sub==="cr"?`<div class="muted" style="font-size:12.5px;margin-bottom:6px"><b>Топ креативов</b> — выше среднего по «${esc(E2E_PRIM[prim])}» с учётом объёма (сглаженный индекс)</div><div class="grid g3" style="margin-bottom:14px">${top.map((t,i)=>`<nv-card>${e2eCreativeCell(t,`#${i+1} · ${fmt(t.c)} кл. · ${fmt(prim==="conv"?t.conv:prim==="qual"?t.qual:t.leads)} ${prim==="qual"?"квал.":prim==="lead"?"лид.":"конв."}`)}<div style="margin-top:6px"><nv-badge tone="${t.accounts>1?"info":"neutral"}">в ${fmt(t.accounts||1)} РК</nv-badge>${t.accounts>1?` <span class="muted" style="font-size:12px">выше ожидания в ${fmt(t.rk_above||0)} из ${fmt(t.accounts)}</span>`:""}</div><div style="margin-top:8px">${e2eVerdict(t.v)}</div></nv-card>`).join("")}</div>`:""}
+      <div class="toolbar"><nv-segmented value="${esc(sub)}" options="cr:Креативы (текст + картинка)|copy:Связки текста|ads:Объявления|title:Заголовки|text:Тексты|img:Картинки" data-chg="adsE2eSub"></nv-segmented>
+      ${sub==="ads"?"":`<nv-segmented value="${esc(rkF)}" options="all:Все|multi:В 2+ РК (${fmt(nMulti)})" data-chg="adsE2eRkF"></nv-segmented>`}
       <nv-button size="sm" variant="ghost" icon="download" data-act="adsE2eCsv" data-what="cr">CSV</nv-button></div>
-      <div class="muted" style="font-size:12.5px;margin:6px 0">Креатив — одинаковые заголовок, текст и картинка в разных аккаунтах: так у массового запуска набирается статистика. «Заголовки», «Тексты», «Картинки» — какой элемент работает сам по себе. «Ожид.» — сколько было бы при CR проекта.</div>
+      <div class="muted" style="font-size:12.5px;margin:6px 0">Креатив — полностью одинаковые заголовок, текст и картинка: показы, клики, конверсии и лиды всех РК (из всех выбранных запусков и проектов) суммируются, ожидание — по CR проекта каждой РК. Колонка «РК»: в скольких кампаниях крутился и в скольких был выше ожидания — креатив, который лучше в большинстве РК, надёжнее, чем вытянутый одной удачной. «Связки текста» — тот же заголовок и текст с любой картинкой. «Заголовки», «Тексты», «Картинки» — какой элемент работает сам по себе. «Ожид.» — сколько было бы при CR проекта.</div>
       <div style="overflow-x:auto"><nv-table id="e2e-cr" page-size="25"></nv-table></div>`;
-    wireTable(host,"e2e-cr",e2eRows(list,"c"),[{key:"title",label:sub==="img"?"Картинка":sub==="text"?"Текст":sub==="title"?"Заголовок":"Креатив",render:t=>e2eCreativeCell(sub==="title"?{...t,text:"",preview:""}:sub==="text"?{...t,title:t.text,text:"",preview:""}:t,sub==="ads"?esc((t.pool_login||"")+" · "+(t.project_name||"")+" · объявление "+t.ad_id):t.accounts!=null?`в ${fmt(t.accounts)} акк.${t.projects&&t.projects.length?" · "+esc(t.projects.join(", ")):""}`:"")},
+    wireTable(host,"e2e-cr",e2eRows(list,"c"),[{key:"title",label:sub==="img"?"Картинка":sub==="text"?"Текст":sub==="title"?"Заголовок":"Креатив",render:t=>e2eCreativeCell(sub==="title"?{...t,text:"",preview:""}:sub==="text"?{...t,title:t.text,text:"",preview:""}:t,sub==="ads"?esc((t.pool_login||"")+" · "+(t.project_name||"")+" · объявление "+t.ad_id):t.projects&&t.projects.length?esc(t.projects.join(", ")):"")},
+      ...(sub==="ads"?[]:[{key:"accounts",label:"РК",align:"right",sort:true,render:t=>e2eRkCell(t,prim)}]),
       ...e2eCols(prim),{key:"lpm",label:"Лидов на 1000 показов",align:"right",sort:true,render:t=>t.lpm==null?"—":Number(t.lpm).toLocaleString("ru-RU")},e2eVcol()]);
     return}
   if(E.tab==="place"){
@@ -7755,7 +7766,7 @@ function e2eTab(host,d){
       <nv-button size="sm" variant="ghost" icon="download" data-act="adsE2eCsv" data-what="place">CSV</nv-button></div>
       <div class="muted" style="font-size:12.5px;margin:6px 0">«Исключить» — при CR проекта здесь ожидалось ≥ 3 конверсий, а их 0 (вероятность случайности &lt; 5 %), или результат значимо ниже среднего и есть признак мусора. «Подозрение» — признаки мусора есть, но кликов пока мало: приложение, отказов ≥ 1,5× от среднего (${e2eP(bl.avg_bounce)}), CTR ≥ 3× медианы (${e2eP(bl.median_ctr)}) без конверсий. Конверсии здесь — из Директа: лиды Б24 к площадке не привязать (в UTM нет {source}).</div>
       <div style="overflow-x:auto"><nv-table id="e2e-pl" page-size="30"></nv-table></div>`;
-    wireTable(host,"e2e-pl",e2eRows(rows,"pl"),[{key:"key",label:"Площадка",sort:true,render:t=>`<b>${esc(t.key)}</b>${(t.flags||[]).length?"<br>"+t.flags.map(x=>`<nv-badge tone="warning">${esc(E2E_FLAG[x]||x)}</nv-badge>`).join(" "):""}<br><span class="muted" style="font-size:12px">${t.network==="AD_NETWORK"?"РСЯ":"Поиск"} · кампаний ${fmt(t.accounts)}</span>`},
+    wireTable(host,"e2e-pl",e2eRows(rows,"pl"),[{key:"key",label:"Площадка",sort:true,render:t=>`<b>${esc(t.key)}</b>${(t.flags||[]).length?"<br>"+t.flags.map(x=>`<nv-badge tone="warning">${esc(E2E_FLAG[x]||x)}</nv-badge>`).join(" "):""}<br><span class="muted" style="font-size:12px">${t.network==="AD_NETWORK"?"РСЯ":"Поиск"} · в ${fmt(t.accounts)} РК</span>`},
       ...e2eCols("conv",{noCrm:true}),e2eVcol(),{key:"verdict",label:"Решение",sort:true,render:t=>e2eBadge(E2E_PL,t.verdict)}]);
     return}
   if(E.tab==="kw"){
@@ -7769,7 +7780,7 @@ function e2eTab(host,d){
         minus:"Слова, которые встречаются только в запросах без конверсий, и кликов по ним набралось столько, что при CR проекта ожидалось ≥ 3 конверсий (или значимо меньше). Слова из ваших ключей сюда не попадают. Это кандидаты: перед добавлением проверьте примеры — слово может быть частью целевых запросов.",
         mq:"Отдельные запросы без конверсий при ожидании ≥ 3. Добавляйте минус-фразой, если слово целиком минусовать нельзя."}[f]} Всего запросов с кликами: ${fmt(d.queries_total||0)}.</div>
       <div style="overflow-x:auto"><nv-table id="e2e-kw" page-size="30"></nv-table></div>`;
-    if(f==="crit")wireTable(host,"e2e-kw",e2eRows(d.criteria,"k"),[{key:"key",label:"Условие",sort:true,render:t=>`<b>${esc(t.type==="AUTOTARGETING"?"Автотаргетинг":t.key)}</b><br><span class="muted" style="font-size:12px">${esc(t.type)} · ${esc(t.project_name||"")}</span>`},...e2eCols(crm?"lead":"conv",{noCrm:false}),e2eVcol(),{key:"verdict",label:"Решение",sort:true,render:t=>e2eBadge(E2E_CR,t.verdict)}]);
+    if(f==="crit")wireTable(host,"e2e-kw",e2eRows(d.criteria,"k"),[{key:"key",label:"Условие",sort:true,render:t=>`<b>${esc(t.type==="AUTOTARGETING"?"Автотаргетинг":t.key)}</b><br><span class="muted" style="font-size:12px">${esc(t.type)} · ${esc(t.project_name||"")} · в ${fmt(t.accounts)} РК</span>`},...e2eCols(crm?"lead":"conv",{noCrm:false}),e2eVcol(),{key:"verdict",label:"Решение",sort:true,render:t=>e2eBadge(E2E_CR,t.verdict)}]);
     else if(f==="minus")wireTable(host,"e2e-kw",(mw).map((t,i)=>({id:"m"+i,...t})),[{key:"key",label:"Слово",sort:true,render:t=>`<b>-${esc(t.key)}</b><br><span class="muted" style="font-size:12px">${esc((t.examples||[]).join(" · "))}</span>`},{key:"project_name",label:"Проект",sort:true},{key:"queries",label:"Запросов",align:"right",sort:true},{key:"c",label:"Клики",align:"right",sort:true,render:t=>fmt(t.c)},{key:"exp_conv",label:"Ожидалось конв.",align:"right",sort:true,render:t=>Number(t.exp_conv).toLocaleString("ru-RU")},{key:"cost",label:"Расход",align:"right",sort:true,render:t=>e2eR(t.cost)},{key:"_v",label:"Оценка",render:t=>e2eVerdict(t.v)}]);
     else wireTable(host,"e2e-kw",e2eRows(f==="new"?nk:mq,"q"),[{key:"key",label:"Запрос",sort:true,render:t=>`<b>${esc(t.key)}</b><br><span class="muted" style="font-size:12px">${esc(t.project_name||"")}${t.via?" · через «"+esc(t.via==="---autotargeting"?"автотаргетинг":t.via)+"»":""}</span>`},...e2eCols("conv",{noCrm:true,noBounce:true}),e2eVcol()]);
     return}
@@ -7780,11 +7791,11 @@ function e2eTab(host,d){
       <div style="overflow-x:auto"><table class="tb"><thead><tr><th></th>${ages.map(a=>`<th class="r">${a}</th>`).join("")}</tr></thead><tbody>${G.map(g=>`<tr><td><b>${g}</b></td>${ages.map(a=>{const x=cell(g,a);if(!x)return '<td class="r muted">—</td>';const k=x.v.code,bg=k==="good"?"var(--ok-bg)":k==="promising"?"color-mix(in srgb,var(--ok-bg) 50%,transparent)":k==="bad"?"var(--bad-bg)":k==="weak"?"var(--warn-bg)":"transparent";
         return `<td class="r" style="background:${bg}"><b>×${Number(x.v.idx).toLocaleString("ru-RU")}</b><br><span class="muted" style="font-size:12px">${fmt(x.conv)} из ${fmt(x.c)} кл.</span>${x.adjust!=null?`<br><b>${x.adjust>0?"+":""}${x.adjust}%</b>`:""}</td>`}).join("")}</tr>`).join("")}</tbody></table></div>
       <nv-table id="e2e-demo" page-size="30" style="margin-top:12px"></nv-table>`;
-    wireTable(host,"e2e-demo",e2eRows(D.concat(d.age||[]),"d"),[{key:"key",label:"Сегмент",sort:true},...e2eCols("conv",{noCrm:true}),e2eVcol(),{key:"adjust",label:"Корректировка",align:"right",sort:true,render:t=>t.adjust==null?"—":`<b>${t.adjust>0?"+":""}${t.adjust}%</b>`}]);
+    wireTable(host,"e2e-demo",e2eRows(D.concat(d.age||[]),"d"),[{key:"key",label:"Сегмент",sort:true},{key:"accounts",label:"РК",align:"right",sort:true,render:t=>e2eN(t.accounts)},...e2eCols("conv",{noCrm:true}),e2eVcol(),{key:"adjust",label:"Корректировка",align:"right",sort:true,render:t=>t.adjust==null?"—":`<b>${t.adjust>0?"+":""}${t.adjust}%</b>`}]);
     return}
   if(E.tab==="dev"){
     host.innerHTML=`<nv-card heading="Устройства"><nv-table id="e2e-dev"></nv-table></nv-card><nv-card heading="Регионы" subtitle="Где находился человек. Корректировка — только при значимом отклонении." style="margin-top:12px"><nv-table id="e2e-reg" page-size="30"></nv-table></nv-card>`;
-    const cols=[{key:"key",label:"Сегмент",sort:true},...e2eCols("conv",{noCrm:true}),e2eVcol(),{key:"adjust",label:"Корректировка",align:"right",sort:true,render:t=>t.adjust==null?"—":`<b>${t.adjust>0?"+":""}${t.adjust}%</b>`}];
+    const cols=[{key:"key",label:"Сегмент",sort:true},{key:"accounts",label:"РК",align:"right",sort:true,render:t=>e2eN(t.accounts)},...e2eCols("conv",{noCrm:true}),e2eVcol(),{key:"adjust",label:"Корректировка",align:"right",sort:true,render:t=>t.adjust==null?"—":`<b>${t.adjust>0?"+":""}${t.adjust}%</b>`}];
     wireTable(host,"e2e-dev",e2eRows(d.device,"v"),cols);wireTable(host,"e2e-reg",e2eRows(d.region,"r"),cols);
     return}
   if(E.tab==="camp"){
@@ -7815,11 +7826,14 @@ const E2E_HOW=`<div style="max-width:860px;line-height:1.55">
 <li><b>Подозрительная площадка</b> — мобильное приложение, отказы ≥ 1,5× среднего по РСЯ (и ≥ 45 %), CTR ≥ 3× медианы без конверсий (случайные клики).</li></ul>
 <h3 style="margin:14px 0 6px">Остальные метрики</h3>
 <p>CTR = клики / показы. CR = конверсии / клики. Лидов на 1000 показов = лиды / показы × 1000 — сравнивает креативы РСЯ, где цена клика разная. Цена лида = расход / лиды; цена квал. лида = расход / квал. лиды. % мусора = мусорные / все лиды Б24. ROMI = (сумма успешных сделок − расход) / расход. Отказы = отказы / визиты Метрики.</p>
+<h3 style="margin:14px 0 6px">Склейка одинакового из разных РК</h3>
+<p>Креатив с полностью одинаковыми заголовком, текстом и картинкой, запущенный в нескольких РК (в одном или разных запусках и проектах из фильтра), — одна строка: показы, клики, конверсии и лиды суммируются, ожидание λ — сумма ожиданий каждой РК по CR её проекта, поэтому вердикт честный и при разных нишах. Так же склеиваются заголовки, тексты, картинки, связки «заголовок + текст», площадки, пол × возраст, устройства, регионы (по всем РК) и ключевые фразы (внутри проекта). <b>Согласованность</b> — в скольких РК креатив сам по себе выше ожидания: «выше в 5 из 6» надёжнее, чем тот же суммарный индекс, вытянутый одной РК.</p>
 <p class="muted">Совет: смотрите период, где у кампаний набралось хотя бы 3 / CR кликов; при сравнении креативов учитывайте, что сегодняшний день неполный, а лиды Б24 доезжают с задержкой.</p></div>`;
 N.acts.adsE2eLoad=()=>loadE2e(true);
 N.acts.adsE2eTab=(a,d)=>{e2eState().tab=d.tab;N.refreshIf("ads-report")};
 N.chg.adsE2eTab=v=>{e2eState().tab=v;N.refreshIf("ads-report")};
 N.chg.adsE2eSub=v=>{e2eState().sub=v;N.refreshIf("ads-report")};
+N.chg.adsE2eRkF=v=>{e2eState().rkF=v;N.refreshIf("ads-report")};
 N.chg.adsE2ePlF=v=>{e2eState().plF=v;N.refreshIf("ads-report")};
 N.chg.adsE2eKwF=v=>{e2eState().kwF=v;N.refreshIf("ads-report")};
 N.acts.adsE2eCopyPl=()=>{const d=e2eState().data;e2eCopy(((d&&d.placements)||[]).filter(t=>t.verdict==="exclude").map(t=>t.key).slice(0,1000).join("\n"),"Площадки")};
@@ -7827,7 +7841,9 @@ N.acts.adsE2eCopyKw=()=>{const d=e2eState().data;e2eCopy(((d&&d.new_keywords)||[
 N.acts.adsE2eCopyMw=()=>{const d=e2eState().data;e2eCopy([...new Set(((d&&d.minus_words)||[]).map(t=>"-"+t.key))].join(" "),"Минус-слова")};
 N.acts.adsE2eCopyMq=()=>{const d=e2eState().data;e2eCopy(((d&&d.minus_queries)||[]).map(t=>"-\""+t.key+"\"").join("\n"),"Минус-фразы")};
 N.acts.adsE2eCsv=(a,ds)=>{const d=e2eState().data;if(!d)return;const w=ds.what;
-  if(w==="cr")e2eCsv("креативы",d.creatives||[],[["title","Заголовок"],["text","Текст"],["accounts","Аккаунтов"],...E2E_CSV_BASE]);
+  if(w==="cr"){const E=e2eState(),sub=E.sub||"cr",L={cr:d.creatives,copy:d.copies,ads:d.ads,title:d.titles,text:d.texts,img:d.images}[sub]||[];
+    e2eCsv({cr:"креативы",copy:"связки-текста",ads:"объявления",title:"заголовки",text:"тексты",img:"картинки"}[sub]||"креативы",sub!=="ads"&&E.rkF==="multi"?L.filter(t=>(t.accounts||0)>=2):L,
+      [["title","Заголовок"],["text","Текст"],["image","Картинка"],["accounts","РК"],["rk_above","РК выше ожидания"],["rk_up","РК значимо лучше"],["rk_down","РК значимо хуже"],[r=>(r.camps||[]).map(x=>x.pool_login||x.campaign_id).join(", ")||r.pool_login,"Список РК"],...E2E_CSV_BASE]);}
   else if(w==="place")e2eCsv("площадки",d.placements||[],[["key","Площадка"],["network","Сеть"],[r=>(r.flags||[]).join(","),"Признаки"],["verdict","Решение"],...E2E_CSV_BASE]);
   else if(w==="kw")e2eCsv("ключи",(d.criteria||[]).map(x=>({...x,kind:"условие"})).concat((d.new_keywords||[]).map(x=>({...x,kind:"добавить"})),(d.minus_queries||[]).map(x=>({...x,kind:"минус-запрос"}))),[["kind","Тип"],["key","Фраза"],["project_name","Проект"],...E2E_CSV_BASE]);
   else if(w==="camp")e2eCsv("кампании",d.campaigns||[],[["pool_login","Аккаунт"],["campaign_id","Кампания"],["project_name","Проект"],["verdict","Решение"],...E2E_CSV_BASE]);
