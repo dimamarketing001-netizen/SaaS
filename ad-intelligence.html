@@ -7628,7 +7628,7 @@ const E2E_PL={exclude:["Исключить","danger"],suspect:["Подозрен
 const E2E_CR={pause:["Остановить","danger"],lower:["Снизить ставку","warning"],keep:["Оставить","neutral"],raise:["Повысить ставку","success"]};
 const E2E_CA={stop:["Остановить","danger"],watch:["Наблюдать","warning"],keep:["Оставить","neutral"],scale:["Масштабировать","success"]};
 const E2E_FLAG={app:"приложение",bounce:"много отказов",ctr:"аномальный CTR",junk:"мусорные лиды"};
-const E2E_HOWM={goal:"по цели ± 2 мин",clientid:"по ClientID",visit:"по ближайшему визиту"};
+const E2E_HOWM={clientid:"по ClientID",goal:"по времени заявки",visit:"по ближайшему визиту"};
 /* срезы по визиту (площадки, устройства, города): есть ли лиды Б24, связанные с визитами Метрики */
 function e2eVisitPrim(d){const m=d.metrika||{};return m.matched?(m.primary||"lead"):"conv"}
 function e2eMkNote(d){const m=d.metrika||{};if(!m.leads)return "";const h=m.how||{};
@@ -7719,7 +7719,6 @@ function e2eAfter(root){
   const actions=[act(A.exclude_places&&A.exclude_places.count,`площадок исключить — на них ${fmt(A.exclude_places&&A.exclude_places.clicks||0)} кликов (${e2eP(A.exclude_places&&A.exclude_places.share_clicks)} трафика) без результата${A.exclude_places&&A.exclude_places.cost?", "+e2eR(A.exclude_places.cost):""}`,"place","danger"),
     act(A.suspect_places,"площадок с признаками мусора (приложения, отказы, аномальный CTR) — данных для приговора мало, проверить","place","warning"),
     act(A.stop_campaigns,"кампаний статистически хуже среднего по проекту — остановить или заменить креатив","camp","danger"),
-    act(A.goal_broken,"кампаний, где лиды в Б24 есть, а цель lead в Метрике не срабатывает: Директ не видит конверсий и не обучается (оплата за конверсии) — проверить отправку цели на сайте","camp","danger"),
     act(A.junk_places,"площадок, где больше половины лидов — мусор (по визитам Метрики)","place","danger"),
     act(A.bad_answers,"ответов анкеты, при которых лиды заметно хуже (меньше квалифицированных или больше мусора) — использовать в квизе как фильтр","ans","warning"),
     act(A.bad_creatives,"креативов хуже среднего — не тиражировать в новых запусках","cr","danger"),
@@ -7844,8 +7843,8 @@ function e2eTab(host,d){
     return}
   if(E.tab==="camp"){
     host.innerHTML=`<div class="toolbar"><nv-button size="sm" variant="ghost" icon="download" data-act="adsE2eCsv" data-what="camp">CSV</nv-button></div><div style="overflow-x:auto"><nv-table id="e2e-camp" page-size="30" clickable></nv-table></div>`;
-    wireTable(host,"e2e-camp",(d.campaigns||[]).map(t=>({...t,id:String(t.account_id),_idx:t.v.idx})),[{key:"pool_login",label:"Кампания",sort:true,render:t=>`<b>${esc(t.pool_login||"")}</b><br><span class="muted" style="font-size:12px">${esc(t.project_name||"")} · ${esc(String(t.campaign_id))}</span>${t.goal_broken?`<br><nv-badge tone="danger">цель lead не срабатывает</nv-badge>`:""}`},...e2eCols(prim),
-      {key:"mk_visits",label:"Метрика",align:"right",sort:true,render:t=>!t.mk?'<span class="muted">—</span>':`<div style="min-width:150px;white-space:nowrap">${fmt(t.mk_visits||0)} виз.<br><span class="muted" style="font-size:12px">цель lead: ${t.mk_lead_hits==null?"—":fmt(t.mk_lead_hits)}<br>связано лидов: ${fmt(t.matched||0)}</span></div>`},e2eVcol(),{key:"verdict",label:"Решение",sort:true,render:t=>e2eBadge(E2E_CA,t.verdict)}],
+    wireTable(host,"e2e-camp",(d.campaigns||[]).map(t=>({...t,id:String(t.account_id),_idx:t.v.idx})),[{key:"pool_login",label:"Кампания",sort:true,render:t=>`<b>${esc(t.pool_login||"")}</b><br><span class="muted" style="font-size:12px">${esc(t.project_name||"")} · ${esc(String(t.campaign_id))}</span>`},...e2eCols(prim),
+      {key:"mk_visits",label:"Метрика",align:"right",sort:true,render:t=>!t.mk?'<span class="muted">—</span>':`<div style="min-width:150px;white-space:nowrap">${fmt(t.mk_visits||0)} виз.<br><span class="muted" style="font-size:12px">лидов связано: ${fmt(t.matched||0)} из ${fmt(t.leads||0)}</span></div>`},e2eVcol(),{key:"verdict",label:"Решение",sort:true,render:t=>e2eBadge(E2E_CA,t.verdict)}],
       row=>{const pr=(S.ads.projects||[]).find(x=>x.id===row.project_id)||{id:row.project_id,name:row.project_name};openProjectPanel(pr)});
     return}
   host.innerHTML=E2E_HOW;
@@ -7872,8 +7871,7 @@ const E2E_HOW=`<div style="max-width:860px;line-height:1.55">
 <h3 style="margin:14px 0 6px">Остальные метрики</h3>
 <p>CTR = клики / показы. CR = конверсии / клики. Лидов на 1000 показов = лиды / показы × 1000 — сравнивает креативы РСЯ, где цена клика разная. Цена лида = расход / лиды; цена квал. лида = расход / квал. лиды. % мусора = мусорные / все лиды Б24. ROMI = (сумма успешных сделок − расход) / расход. Отказы = отказы / визиты Метрики.</p>
 <h3 style="margin:14px 0 6px">Метрика: лид ↔ визит</h3>
-<p>У каждой РК свой счётчик Метрики; визиты берём из Logs API токеном аккаунта пула (по дням, закрытые дни не перекачиваются). Yclid Метрика в логах не хранит, поэтому лид Б24 связывается с визитом так: 1) по ClientID из комментария лида — точно; 2) по достижению цели в пределах ± 2 минут от создания лида — почти точно (на проверке совпали 28 из 35 лидов); 3) по последнему визиту из этой РК за 20 минут до лида — приблизительно. Из визита лиду достаются площадка, устройство, город и условие показа. В срезах по визиту ожидание лидов = клики × (связанные лиды / клики проекта), вердикт — худший из двух сигналов: конверсии Директа и лиды Б24. Пол и возраст Метрика по визиту не отдаёт — там остаются конверсии Директа.</p>
-<p><b>«Цель lead не срабатывает»</b> — в Б24 от РК ≥ 3 лидов, а в Метрике цели lead нет или у неё 0 достижений. При оплате за конверсии Директ тогда не видит результата и не обучается.</p>
+<p>У каждой РК свой счётчик Метрики; визиты берём из Logs API токеном аккаунта пула (по дням, закрытые дни не перекачиваются). Связка лида Б24 с визитом — по Yandex ClientID (ym_uid): из комментария лида, поля «Client ID» или серверного лога заявок (site_leads) — точно. Если ClientID нет — запасные способы по времени заявки: визит с достижением любой цели в ± 2 минуты от создания лида или последний визит из этой РК за 20 минут до него (приблизительно). Yclid Метрика в логах не хранит. Из визита лиду достаются площадка, устройство, город и условие показа. В срезах по визиту ожидание лидов = клики × (связанные лиды / клики проекта), вердикт — худший из двух сигналов: конверсии Директа и лиды Б24. Пол и возраст Метрика по визиту не отдаёт — там остаются конверсии Директа.</p>
 <h3 style="margin:14px 0 6px">Анкеты</h3>
 <p>Ответы квиза из комментария лида («• Вопрос: ответ» в разделе ОТВЕТЫ). Для каждого ответа: квалифицированные — факт против ожидания (лиды с ответом × доля квалифицированных по проекту), мусор — так же против доли мусора проекта. Считается внутри проекта, вопросы с числом лидов меньше 5 не показываются.</p>
 <h3 style="margin:14px 0 6px">Склейка одинакового из разных РК</h3>
