@@ -7666,7 +7666,7 @@ function e2eCsv(name,rows,cols){
   const cell=v=>{const s=v==null?"":String(v);return /[";\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};
   const txt="﻿"+cols.map(c=>cell(c[1])).join(";")+"\n"+rows.map(r=>cols.map(c=>cell(typeof c[0]==="function"?c[0](r):r[c[0]])).join(";")).join("\n");
   const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([txt],{type:"text/csv;charset=utf-8"}));a.download=name+".csv";document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
-const E2E_CSV_BASE=[["i","Показы"],["c","Клики"],["ctr","CTR %"],["conv","Конверсии Директа"],["exp_conv","Ожидалось конверсий"],["leads","Лиды Б24"],["qual","Квал. лиды"],["junk","Мусор"],["deals","Договоры"],["won","Успешные"],["won_sum","Сумма успешных"],["cost","Расход"],["bounce","Отказы %"],[r=>(r.v||{}).code,"Вердикт"],[r=>(r.v||{}).idx,"Индекс"]];
+const E2E_CSV_BASE=[["i","Показы"],["c","Клики"],["ctr","CTR %"],["conv","Конверсии Директа"],["exp_conv","Ожидалось конверсий"],["leads","Лиды Б24"],["qual","Квал. лиды"],["junk","Мусор"],["deals","Договоры"],["won","Успешные"],["won_sum","Сумма успешных"],["target","ЦА (целевые)"],["nontarget","Не ЦА"],["paid","Оплачено"],["paid_1k","Оплачено на 1000 кликов"],["cost","Расход"],["bounce","Отказы %"],[r=>(r.v||{}).code,"Вердикт"],[r=>(r.v||{}).idx,"Индекс"]];
 /* общие колонки метрик */
 function e2eCols(prim,opt){opt=opt||{};const crm=prim!=="conv";
   const cols=[{key:"i",label:"Показы",align:"right",sort:true,render:t=>e2eN(t.i)},
@@ -7676,7 +7676,9 @@ function e2eCols(prim,opt){opt=opt||{};const crm=prim!=="conv";
   if(crm&&!opt.noCrm)cols.push({key:"leads",label:"Лиды Б24 / ожид.",align:"right",sort:true,render:t=>e2eExp(t.leads,t.exp_lead)},
     {key:"qual",label:"Квал.",align:"right",sort:true,render:t=>`${e2eN(t.qual)}${t.qual_rate!=null?`<br><span class="muted" style="font-size:12px">${e2eP(t.qual_rate)}</span>`:""}`},
     {key:"junk_rate",label:"Мусор",align:"right",sort:true,render:t=>t.junk_rate==null?"—":`<span style="color:${t.junk_rate>=25?"var(--bad)":"inherit"}">${e2eP(t.junk_rate)}</span><br><span class="muted" style="font-size:12px">${fmt(t.junk)} лид.</span>`},
-    {key:"deals",label:"Договоры",align:"right",sort:true,render:t=>t.deals?`<b>${fmt(t.won)}</b> <span class="muted">из ${fmt(t.deals)}</span>${t.won_sum?`<br><span class="muted" style="font-size:12px">${e2eR(t.won_sum)}</span>`:""}`:"0"});
+    {key:"deals",label:"Договоры",align:"right",sort:true,render:t=>t.deals?`<b>${fmt(t.won)}</b> <span class="muted">из ${fmt(t.deals)}</span>${t.won_sum?`<br><span class="muted" style="font-size:12px">${e2eR(t.won_sum)}</span>`:""}`:"0"},
+    {key:"target_rate",label:"ЦА",align:"right",sort:true,render:t=>t.target_rate==null?'<span class="muted">—</span>':`<b>${fmt(t.target)}</b><br><span class="muted" style="font-size:12px">${e2eP(t.target_rate)} с анкетой</span>`},
+    {key:"paid_1k",label:"Оплачено",align:"right",sort:true,render:t=>t.paid?`<b>${e2eR(t.paid)}</b><br><span class="muted" style="font-size:12px">${e2eR(t.paid_1k)} на 1000 кл.</span>`:'<span class="muted">0</span>'});
   if(!opt.noBounce)cols.push({key:"bounce",label:"Отказы",align:"right",sort:true,render:t=>e2eP(t.bounce)});
   cols.push({key:"cost",label:"Расход",align:"right",sort:true,render:t=>e2eR(t.cost)});
   return cols}
@@ -7728,7 +7730,7 @@ function e2eAfter(root){
     act(A.new_keywords,"поисковых запросов с конверсиями — добавить ключами","kw","success"),
     act(A.pause_criteria,"условий показа хуже среднего","kw","warning"),
     act(A.demo_adjust,"корректировок ставок по полу и возрасту","demo","info")].join("");
-  const tabs=`sum:Сводка|cr:Креативы:${((d.glue||{})["image+title+text"]||d.creatives||[]).length}|place:Площадки:${d.placements_total||0}|kw:Ключи и запросы|demo:Пол и возраст|dev:Устройства и регионы|dom:Домены:${((d.domains||{}).hosts||[]).length}|ans:Анкеты:${(d.answers||[]).length}|camp:Кампании:${(d.campaigns||[]).length}|how:Как считаем`;
+  const tabs=`sum:Сводка|cr:Креативы:${((d.glue||{})["image+title+text"]||d.creatives||[]).length}|place:Площадки:${d.placements_total||0}|kw:Ключи и запросы|demo:Пол и возраст|dev:Устройства и регионы|bat:Партии:${(d.batches||[]).length}|dom:Домены:${((d.domains||{}).hosts||[]).length}|ans:Анкеты:${(d.answers||[]).length}|camp:Кампании:${(d.campaigns||[]).length}|how:Как считаем`;
   el.innerHTML=`${prog}
     ${errs.length?`<nv-callout tone="warning" heading="Часть отчётов Директа и Метрики не построилась (${(d.progress&&d.progress.errors_total)||errs.length})" style="margin-bottom:12px">${errs.slice(0,3).map(x=>esc(String(x).slice(0,180))).join("<br>")}${((d.progress&&d.progress.errors_total)||errs.length)>3?"<br>…и ещё "+(((d.progress&&d.progress.errors_total)||errs.length)-3):""}<br>Нажмите «Обновить» позже — готовые отчёты возьмутся из кэша.</nv-callout>`:""}
     ${(d.crm_errors||[]).length?`<nv-callout tone="warning" heading="Б24" style="margin-bottom:12px">${d.crm_errors.map(esc).join("<br>")}</nv-callout>`:""}
@@ -7818,6 +7820,52 @@ function e2eTab(host,d){
     host.innerHTML=`${e2eMkNote(d)?`<div class="muted" style="font-size:12.5px;margin-bottom:8px">${e2eMkNote(d)} Город лида — по визиту Метрики, регион Директа — где был человек; совпадают по названию города.</div>`:""}<nv-card heading="Устройства"><nv-table id="e2e-dev"></nv-table></nv-card><nv-card heading="Регионы" subtitle="Где находился человек. Корректировка — только при значимом отклонении." style="margin-top:12px"><nv-table id="e2e-reg" page-size="30"></nv-table></nv-card>`;
     const cols=[{key:"key",label:"Сегмент",sort:true},{key:"accounts",label:"РК",align:"right",sort:true,render:t=>e2eN(t.accounts)},...e2eCols(e2eVisitPrim(d)),e2eVcol(),{key:"adjust",label:"Корректировка",align:"right",sort:true,render:t=>t.adjust==null?"—":`<b>${t.adjust>0?"+":""}${t.adjust}%</b>`}];
     wireTable(host,"e2e-dev",e2eRows(d.device,"v"),cols);wireTable(host,"e2e-reg",e2eRows(d.region,"r"),cols);
+    return}
+  if(E.tab==="bat"){
+    const Bs=d.batches||[];if(!Bs.length){host.innerHTML=`<nv-empty heading="Нет партий" description="Нет РК с показами за период."></nv-empty>`;return}
+    const ia=Math.min(+(E.batA??0),Bs.length-1),ib=Math.min(+(E.batB??Math.min(1,Bs.length-1)),Bs.length-1),A=Bs[ia],B=Bs[ib];
+    const opts=Bs.map((b,i)=>i+":"+esc(String(b.name).replace(/[|:]/g," "))).join("|");
+    const ztest=(a1,n1,a2,n2)=>{if(!n1||!n2)return null;const p=(a1+a2)/(n1+n2);if(p<=0||p>=1)return null;const z=Math.abs((a1/n1-a2/n2)/Math.sqrt(p*(1-p)*(1/n1+1/n2)));
+      const t=1/(1+0.3275911*z/Math.SQRT2),e=1-(((((1.061405429*t-1.453152027)*t)+1.421413741)*t-0.284496736)*t+0.254829592)*t*Math.exp(-z*z/2);return 1-e};
+    const pv=p=>p==null?'<span class="muted">—</span>':p<0.05?`<span style="color:var(--ok)">значимо (${p<0.001?"p<0,001":"p="+p.toFixed(3).replace(".",",")})</span>`:`<span class="muted">случайно? (p=${p.toFixed(2).replace(".",",")})</span>`;
+    const r=(a,b,k)=>b?a/b*(k||1):null,n0=v=>v==null?"—":fmt(Math.round(v)),n1=v=>v==null?"—":Number(v).toLocaleString("ru-RU",{maximumFractionDigits:1}),pct=v=>v==null?"—":n1(v)+" %";
+    const row=(lbl,fa,fb,f,p)=>`<tr><td>${lbl}</td><td class="r"><b>${f(fa(A))}</b></td><td class="r"><b>${f(fa(B))}</b></td><td class="r">${fa(A)!=null&&fa(B)?n1(fa(A)/fa(B))+"×":"—"}</td><td>${p===undefined?"":pv(p)}</td></tr>`;
+    const tq=b=>b.target+b.nontarget;
+    host.innerHTML=`<div class="muted" style="font-size:12.5px;margin-bottom:8px">Партия = проект. Сравните две партии как группы A/B: «первые ${5} дней» — одинаковый отрезок жизни каждой РК от создания (только РК, у которых эти дни целиком в периоде), в них решается объём на поиске. «ЦА» — целевой лид по анкете: БФЛ — долг от 500 000 ₽ или ипотека/автокредит/залог и без алиментов; Пенсия — уже получает пенсию по возрасту. «Оплачено» — оплаченные счета контакта в Б24 после заявки. p — z-тест двух долей.</div>
+      <div class="toolbar"><span class="muted">A:</span><nv-select value="${ia}" options="${opts}" data-chg="adsE2eBatA" style="min-width:280px"></nv-select><span class="muted">B:</span><nv-select value="${ib}" options="${opts}" data-chg="adsE2eBatB" style="min-width:280px"></nv-select>
+      <nv-button size="sm" variant="ghost" icon="download" data-act="adsE2eCsv" data-what="bat">CSV</nv-button></div>
+      <div style="overflow-x:auto"><table class="tb"><thead><tr><th></th><th class="r">A</th><th class="r">B</th><th class="r">A / B</th><th>Значимость</th></tr></thead><tbody>
+      <tr><td></td><td class="r muted">${esc(A.launch_from)}${A.launch_to!==A.launch_from?" – "+esc(A.launch_to):""}</td><td class="r muted">${esc(B.launch_from)}${B.launch_to!==B.launch_from?" – "+esc(B.launch_to):""}</td><td></td><td></td></tr>
+      ${row("РК",b=>b.rk,b=>b.rk,n0)}
+      <tr><td colspan="5"><b>Первые 5 дней на РК</b></td></tr>
+      ${row("РК с полными 5 днями",b=>b.f_rk,b=>b.f_rk,n0)}
+      ${row("Показы на поиске",b=>r(b.f_si,b.f_rk),b=>r(b.f_si,b.f_rk),n0)}
+      ${row("Показы в РСЯ",b=>r(b.f_ni,b.f_rk),b=>r(b.f_ni,b.f_rk),n0)}
+      ${row("Доля поиска в показах",b=>r(b.f_si,b.f_si+b.f_ni,100),b=>r(b.f_si,b.f_si+b.f_ni,100),pct,ztest(A.f_si,A.f_si+A.f_ni,B.f_si,B.f_si+B.f_ni))}
+      ${row("CTR на поиске",b=>r(b.f_sc,b.f_si,100),b=>r(b.f_sc,b.f_si,100),pct,ztest(A.f_sc,A.f_si,B.f_sc,B.f_si))}
+      ${row("CTR в РСЯ",b=>r(b.f_nc,b.f_ni,100),b=>r(b.f_nc,b.f_ni,100),pct,ztest(A.f_nc,A.f_ni,B.f_nc,B.f_ni))}
+      ${row("Лидов на РК",b=>r(b.f_leads,b.f_rk),b=>r(b.f_leads,b.f_rk),n1)}
+      ${row("CR клик → лид",b=>r(b.f_leads,b.f_sc+b.f_nc,100),b=>r(b.f_leads,b.f_sc+b.f_nc,100),pct,ztest(A.f_leads,A.f_sc+A.f_nc,B.f_leads,B.f_sc+B.f_nc))}
+      <tr><td colspan="5"><b>Весь период</b></td></tr>
+      ${row("Показы на РК",b=>r(b.i,b.rk),b=>r(b.i,b.rk),n0)}
+      ${row("Доля поиска в кликах",b=>r(b.sc,b.sc+b.nc,100),b=>r(b.sc,b.sc+b.nc,100),pct,ztest(A.sc,A.sc+A.nc,B.sc,B.sc+B.nc))}
+      ${row("CTR",b=>r(b.c,b.i,100),b=>r(b.c,b.i,100),pct,ztest(A.c,A.i,B.c,B.i))}
+      ${row("CR клик → лид Б24",b=>r(b.leads,b.c,100),b=>r(b.leads,b.c,100),pct,ztest(A.leads,A.c,B.leads,B.c))}
+      ${row("Квал",b=>r(b.qual,b.leads,100),b=>r(b.qual,b.leads,100),pct,ztest(A.qual,A.leads,B.qual,B.leads))}
+      ${row("Мусор",b=>r(b.junk,b.leads,100),b=>r(b.junk,b.leads,100),pct,ztest(A.junk,A.leads,B.junk,B.leads))}
+      ${row("ЦА среди лидов с анкетой",b=>r(b.target,tq(b),100),b=>r(b.target,tq(b),100),pct,ztest(A.target,tq(A),B.target,tq(B)))}
+      ${row("ЦА на 100 кликов",b=>r(b.target,b.c,100),b=>r(b.target,b.c,100),n1)}
+      ${row("Договоры (успешные)",b=>b.won,b=>b.won,n0)}
+      ${row("Оплачено, ₽",b=>b.paid,b=>b.paid,n0)}
+      ${row("Оплачено на 1000 кликов, ₽",b=>r(b.paid,b.c,1000),b=>r(b.paid,b.c,1000),n0)}
+      </tbody></table></div>
+      <h3 style="margin:16px 0 6px">Все партии</h3><div style="overflow-x:auto"><nv-table id="e2e-bat" page-size="30"></nv-table></div>`;
+    wireTable(host,"e2e-bat",Bs.map((b,i)=>({id:"b"+i,...b,_fsi:r(b.f_si,b.f_rk),_ctr:r(b.c,b.i,100),_cr:r(b.leads,b.c,100),_ta:r(b.target,tq(b),100),_p1k:r(b.paid,b.c,1000)})),[
+      {key:"name",label:"Партия",sort:true,render:b=>`<b>${esc(b.name)}</b><br><span class="muted" style="font-size:12px">${esc(b.launch_from)}${b.launch_to!==b.launch_from?" – "+esc(b.launch_to):""} · РК ${fmt(b.rk)}</span>`},
+      {key:"_fsi",label:"Поиск за 5 дней на РК",align:"right",sort:true,render:b=>`${n0(b._fsi)}<br><span class="muted" style="font-size:12px">РСЯ ${n0(r(b.f_ni,b.f_rk))}</span>`},
+      {key:"_ctr",label:"CTR",align:"right",sort:true,render:b=>pct(b._ctr)},{key:"leads",label:"Лиды",align:"right",sort:true,render:b=>`${fmt(b.leads)}<br><span class="muted" style="font-size:12px">CR ${pct(b._cr)}</span>`},
+      {key:"_ta",label:"ЦА",align:"right",sort:true,render:b=>`${fmt(b.target)}<br><span class="muted" style="font-size:12px">${pct(b._ta)}</span>`},
+      {key:"won",label:"Договоры",align:"right",sort:true,render:b=>fmt(b.won)},{key:"_p1k",label:"Оплачено",align:"right",sort:true,render:b=>b.paid?`${e2eR(b.paid)}<br><span class="muted" style="font-size:12px">${e2eR(b._p1k)} на 1000 кл.</span>`:"0"}]);
     return}
   if(E.tab==="dom"){
     const D=d.domains||{},T={};(D.types||[]).forEach(t=>T[t.key]=t);const R=T["домен"],S=T["поддомен"],ts=D.tests||{};
@@ -7919,6 +7967,9 @@ const E2E_HOW=`<div style="max-width:860px;line-height:1.55">
 <li><b>Подозрительная площадка</b> — мобильное приложение, отказы ≥ 1,5× среднего по РСЯ (и ≥ 45 %), CTR ≥ 3× медианы без конверсий (случайные клики).</li></ul>
 <h3 style="margin:14px 0 6px">Остальные метрики</h3>
 <p>CTR = клики / показы. CR = конверсии / клики. Лидов на 1000 показов = лиды / показы × 1000 — сравнивает креативы РСЯ, где цена клика разная. Цена лида = расход / лиды; цена квал. лида = расход / квал. лиды. % мусора = мусорные / все лиды Б24. ROMI = (сумма успешных сделок − расход) / расход. Отказы = отказы / визиты Метрики.</p>
+<h3 style="margin:14px 0 6px">Целевой лид и оплаты</h3>
+<p>Квал в Б24 не отличает платящего клиента от неплатящего, поэтому отдельно считается <b>ЦА</b> — целевой лид по анкете квиза (комментарий лида или поля квиза Б24). Правила взяты из анализа оплат МЮ и полноты оплат 35 тыс. договоров БФЛ ЮДЛ (08.12): <b>БФЛ</b> — долг от 500 000 ₽ <i>или</i> ипотека/автокредит/залоговый кредит, и нет алиментов (выручка на лид у таких в 2–3,6 раза выше); <b>Пенсия</b> — уже получает пенсию по возрасту (все оплаты — от них). Доля ЦА считается среди лидов с анкетой. Лиды не отсекаются — все попадают в Б24, метка только в отчёте.</p>
+<p><b>Оплачено</b> — оплаченные смарт-счета контакта в Б24 (стадия «оплачен»), выставленные не раньше заявки; приписываются первому лиду контакта. «Оплачено на 1000 кликов» — главный денежный показатель для сравнения креативов, площадок и партий.</p>
 <h3 style="margin:14px 0 6px">Метрика: лид ↔ визит</h3>
 <p>У каждой РК свой счётчик Метрики; визиты берём из Logs API токеном аккаунта пула (по дням, закрытые дни не перекачиваются). Связка лида Б24 с визитом — по Yandex ClientID (ym_uid): из комментария лида, поля «Client ID» или серверного лога заявок (site_leads) — точно. Если ClientID нет — запасные способы по времени заявки: визит с достижением любой цели в ± 2 минуты от создания лида или последний визит из этой РК за 20 минут до него (приблизительно). Yclid Метрика в логах не хранит. Из визита лиду достаются площадка, устройство, город и условие показа. В срезах по визиту ожидание лидов = клики × (связанные лиды / клики проекта), вердикт — худший из двух сигналов: конверсии Директа и лиды Б24. Пол и возраст Метрика по визиту не отдаёт — там остаются конверсии Директа.</p>
 <h3 style="margin:14px 0 6px">Анкеты</h3>
@@ -7931,6 +7982,8 @@ N.acts.adsE2eTab=(a,d)=>{e2eState().tab=d.tab;N.refreshIf("ads-report")};
 N.chg.adsE2eTab=v=>{e2eState().tab=v;N.refreshIf("ads-report")};
 N.chg.adsE2eSub=v=>{e2eState().sub=v;N.refreshIf("ads-report")};
 N.chg.adsE2eRkF=v=>{e2eState().rkF=v;N.refreshIf("ads-report")};
+N.chg.adsE2eBatA=v=>{e2eState().batA=+v;N.refreshIf("ads-report")};
+N.chg.adsE2eBatB=v=>{e2eState().batB=+v;N.refreshIf("ads-report")};
 N.chg.adsE2eAnsP=v=>{const E=e2eState();E.ansP=(E._ansProjs||[])[+v]||"";E.ansQ="";N.refreshIf("ads-report")};
 N.chg.adsE2eAnsQ=v=>{const E=e2eState();E.ansQ=v===""?"":(E._ansQs||[])[+v]||"";N.refreshIf("ads-report")};
 N.acts.adsE2eGlue=(a,ds)=>{const E=e2eState(),g=new Set(e2eGlue());g.has(ds.f)?g.delete(ds.f):g.add(ds.f);
@@ -7947,6 +8000,7 @@ N.acts.adsE2eCsv=(a,ds)=>{const d=e2eState().data;if(!d)return;const w=ds.what;
       [["title","Заголовок"],["text","Описание"],["image","Картинка"],["accounts","РК"],["titles","Вариантов заголовка"],["texts","Вариантов описания"],["images","Вариантов картинки"],["rk_above","РК выше ожидания"],["rk_up","РК значимо лучше"],["rk_down","РК значимо хуже"],[r=>(r.camps||[]).map(x=>x.pool_login||x.campaign_id).join(", ")||r.pool_login,"Список РК"],...E2E_CSV_BASE]);}
   else if(w==="place")e2eCsv("площадки",d.placements||[],[["key","Площадка"],["network","Сеть"],[r=>(r.flags||[]).join(","),"Признаки"],["verdict","Решение"],...E2E_CSV_BASE]);
   else if(w==="kw")e2eCsv("ключи",(d.criteria||[]).map(x=>({...x,kind:"условие"})).concat((d.new_keywords||[]).map(x=>({...x,kind:"добавить"})),(d.minus_queries||[]).map(x=>({...x,kind:"минус-запрос"}))),[["kind","Тип"],["key","Фраза"],["project_name","Проект"],...E2E_CSV_BASE]);
+  else if(w==="bat")e2eCsv("партии",d.batches||[],[["name","Партия"],["launch_from","Запуск с"],["launch_to","Запуск по"],["rk","РК"],["i","Показы"],["c","Клики"],["si","Показы поиск"],["ni","Показы РСЯ"],["sc","Клики поиск"],["nc","Клики РСЯ"],["f_rk","РК с полными 5 днями"],["f_si","5 дней: показы поиск"],["f_ni","5 дней: показы РСЯ"],["f_leads","5 дней: лиды"],["leads","Лиды"],["qual","Квал"],["junk","Мусор"],["target","ЦА"],["nontarget","Не ЦА"],["won","Успешные договоры"],["won_sum","Сумма договоров"],["paid","Оплачено"]]);
   else if(w==="dom")e2eCsv("домены-рк",(d.domains||{}).rk||[],[["label","Сайт"],["type","Тип"],["pool_login","Аккаунт"],["campaign_id","Кампания"],["project_name","Проект"],["launch","Запуск"],["days","Дней с показами"],["i","Показы"],["c","Клики"],["conv","Конв. Директа"],["leads","Лиды"],["qual","Квал."],["junk","Мусор"],["fw_full","Неделя целиком"],["fw_i","1-я неделя показы"],["fw_c","1-я неделя клики"],["fw_leads","1-я неделя лиды"],["fw_qual","1-я неделя квал."]]);
   else if(w==="ans")e2eCsv("анкеты",d.answers||[],[["project_name","Проект"],["q","Вопрос"],["a","Ответ"],["leads","Лидов"],["share","Доля ответов %"],["qual","Квал."],["exp_qual","Ожидалось квал."],["qual_rate","Квал. %"],["junk","Мусор"],["junk_rate","Мусор %"],["deals","Договоры"],["won","Успешные"],[r=>r.v.code,"Качество"],[r=>r.v.idx,"Индекс"],[r=>r.v_junk.code,"Мусор vs среднее"]]);
   else if(w==="camp")e2eCsv("кампании",d.campaigns||[],[["pool_login","Аккаунт"],["campaign_id","Кампания"],["project_name","Проект"],["verdict","Решение"],...E2E_CSV_BASE]);
